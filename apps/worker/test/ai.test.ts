@@ -1,0 +1,126 @@
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { JsonValue } from "@saboteur/shared";
+import { CachingAi, requestHash, type ResponseStore } from "../src/ai/cache.ts";
+import type { AiClient, AiRequest } from "../src/ai/client.ts";
+import { FixtureAi } from "../src/ai/fake.ts";
+import { INSTRUCTIONS, angleForTry, buildTestWriterPack, markMutantSpans } from "../src/ai/prompts.ts";
+import { SCHEMAS } from "../src/ai/roles.ts";
+import { validate } from "../src/ai/schema.ts";
+import { buildTirionArgs } from "../src/ai/tirion-cli.ts";
+
+const req = (over: Partial<AiRequest> = {}): AiRequest => ({
+  role: "test_writer",
+  instructions: INSTRUCTIONS.test_writer,
+  pack: "pack",
+  cwd: ".",
+  writablePaths: ["src/a.saboteur.test.ts"],
+  timeoutSec: 60,
+  ...over,
+});
+
+describe("schema validation", () => {
+  it("accepts a valid test-writer answer and names what is wrong otherwise", () => {
+    expect(validate(SCHEMAS.test_writer, { result: "TEST", explanation: "x", testName: "t" })).toEqual([]);
+    expect(validate(SCHEMAS.test_writer, { result: "MAYBE", explanation: "x" })[0]).toContain("must be one of");
+    expect(validate(SCHEMAS.test_writer, { result: "TEST" })).toContain("$.explanation: missing");
+    expect(validate(SCHEMAS.test_writer, { result: "TEST", explanation: "x", extra: 1 })).toContain("$.extra: not allowed");
+  });
+
+  it("limits the reporter to three patterns", () => {
+    const base = { headline: "h", captions: [] };
+    expect(validate(SCHEMAS.reporter, { ...base, patterns: ["a", "b", "c"] })).toEqual([]);
+    expect(validate(SCHEMAS.reporter, { ...base, patterns: ["a", "b", "c", "d"] })[0]).toContain("more than 3");
+  });
+});
+
+describe("prompts", () => {
+  it("marks the mutant span without changing other lines", () => {
+    const out = markMutantSpans("a\nb\nc\nd", [{ line: 2, endLine: 3 }]);
+    expect(out).toBe("a\n// MUTANT START\nb\nc\n// MUTANT END\nd");
+  });
+
+  it("varies the angle per try and hides existing tests on try 1 only", () => {
+    expect([1, 2, 3].map(angleForTry)).toEqual(["no_existing_tests", "with_existing_tests", "edge_cases"]);
+    const base = {
+      servicePath: "src/a.service.ts",
+      serviceSource: "x > y",
+      mutants: [{ mutator: "EqualityOperator", line: 1, endLine: 1, original: ">", replacement: ">=", functionName: "f" }],
+      coveringTests: "it('covers it')",
+      imports: [],
+      allowedImports: ["lodash"],
+      testCommand: "npm test",
+      workbenchPath: "src/a.saboteur.test.ts",
+      workbenchContent: "",
+    };
+    const first = buildTestWriterPack({ ...base, angle: "no_existing_tests" });
+    const second = buildTestWriterPack({
+      ...base,
+      angle: "with_existing_tests",
+      previous: { testCode: "it('old')", reasonCode: "passes_with_bug", instruction: "assert more", errorExcerpt: "boom" },
+    });
+    expect(first).not.toContain("it('covers it')");
+    expect(first).toContain("// MUTANT START");
+    expect(second).toContain("it('covers it')");
+    expect(second).toContain("Judge reason: passes_with_bug");
+    expect(second).toContain("boom");
+  });
+});
+
+describe("tirion args", () => {
+  const files = { schema: "s.json", result: "r.json" };
+  it("denies edit tools for read-only roles only", () => {
+    const writer = buildTirionArgs(req(), files, {});
+    const analyst = buildTirionArgs(req({ role: "bug_analyst", writablePaths: [] }), files, { model: "muse-ember-1.1" });
+    expect(writer).not.toContain("--deny-tool");
+    expect(analyst).toContain("--deny-tool");
+    expect(analyst).toContain("apply_patch");
+    expect(analyst.join(" ")).toContain("--build-base-model muse-ember-1.1");
+    expect(writer).toContain("--ephemeral");
+  });
+});
+
+describe("offline fixtures and replay", () => {
+  const output = { result: "TEST", testName: "t1", explanation: "e" } satisfies Record<string, JsonValue>;
+
+  it("appends the fixture test to the workbench", async () => {
+    const cwd = await mkdtemp(join(tmpdir(), "sab-ai-"));
+    const ai = new FixtureAi([{ role: "test_writer", match: "pack", output, appendToWritable: "it('t1', () => {});\n" }]);
+    await ai.run(req({ cwd }));
+    await ai.run(req({ cwd }));
+    const text = await readFile(join(cwd, "src/a.saboteur.test.ts"), "utf8");
+    expect(text.match(/it\('t1'/g)).toHaveLength(2);
+  });
+
+  it("fails clearly when no fixture matches", async () => {
+    await expect(new FixtureAi([]).run(req())).rejects.toThrow("no fixture");
+  });
+
+  it("answers a repeated request from the store, rewriting the files", async () => {
+    const map = new Map<string, JsonValue>();
+    const store: ResponseStore = {
+      get: async (h) => map.get(h) ?? null,
+      put: async (h, _r, v) => void map.set(h, v),
+    };
+    const cwd1 = await mkdtemp(join(tmpdir(), "sab-ai-"));
+    const cwd2 = await mkdtemp(join(tmpdir(), "sab-ai-"));
+    let modelCalls = 0;
+    const inner: AiClient = {
+      run: async (r) => {
+        modelCalls++;
+        return new FixtureAi([{ role: "test_writer", output, appendToWritable: "it('t1', () => {});\n" }]).run(r);
+      },
+    };
+    const cached = new CachingAi(inner, store);
+    await cached.run(req({ cwd: cwd1 }));
+    const replay = await cached.run(req({ cwd: cwd2 }));
+    expect(modelCalls).toBe(1);
+    expect([cached.hits, cached.misses]).toEqual([1, 1]);
+    expect(replay.output).toEqual(output);
+    expect(await readFile(join(cwd2, "src/a.saboteur.test.ts"), "utf8")).toContain("it('t1'");
+    expect(requestHash(req())).toBe(requestHash(req()));
+    expect(requestHash(req())).not.toBe(requestHash(req({ pack: "other" })));
+  });
+});

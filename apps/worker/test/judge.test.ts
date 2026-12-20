@@ -31,7 +31,10 @@ class FakeTestExecutor implements Executor {
   testCalls: string[] = [];
   /** Decides the exit code of a test command from the source on disk. */
   onTest: (cmd: string, src: string, call: number) => number = (_c, src) => (src.includes(">=") ? 1 : 0);
-  constructor(private readonly root: string) {}
+  private readonly root: string;
+  constructor(root: string) {
+    this.root = root;
+  }
   async exec(command: string, options?: Parameters<Executor["exec"]>[1]): Promise<ExecResult> {
     if (command.startsWith("git ")) return this.real.exec(command, options);
     this.testCalls.push(command);

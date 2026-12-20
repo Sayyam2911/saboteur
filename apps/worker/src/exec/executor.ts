@@ -35,7 +35,7 @@ function capture(chunks: string[], size: { n: number }, data: Buffer): void {
 export function runProcess(
   file: string,
   args: string[],
-  options: ExecOptions & { shell?: boolean } = {},
+  options: ExecOptions & { shell?: boolean; input?: string } = {},
 ): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, {
@@ -44,6 +44,8 @@ export function runProcess(
       shell: options.shell ?? false,
       windowsHide: true,
     });
+    if (options.input !== undefined) child.stdin.end(options.input);
+    else child.stdin.end();
     const out: string[] = [];
     const err: string[] = [];
     const outSize = { n: 0 };
@@ -76,10 +78,12 @@ export class LocalExecutor implements Executor {
 
 /** `docker exec` into a long-lived run container whose workdir is the checkout. */
 export class DockerExecutor implements Executor {
-  constructor(
-    private readonly container: string,
-    private readonly workdir: string,
-  ) {}
+  private readonly container: string;
+  private readonly workdir: string;
+  constructor(container: string, workdir: string) {
+    this.container = container;
+    this.workdir = workdir;
+  }
 
   exec(command: string, options: ExecOptions = {}): Promise<ExecResult> {
     const args = ["exec", "-w", options.cwd ?? this.workdir];

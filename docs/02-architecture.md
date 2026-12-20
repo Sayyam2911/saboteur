@@ -1,0 +1,113 @@
+# 2. System architecture
+
+## Components
+
+```
+                    ┌──────────────────────────── Compute Engine VM (Docker Compose) ───────────────────────────┐
+                    │                                                                                            │
+ Browser ──HTTPS──▶ │  web (Next.js)                         worker (Node)                                       │
+                    │  - pages + dashboard                   - scheduler (nightly start)                         │
+                    │  - API routes / server actions         - command poller                                    │
+                    │  - GitHub OAuth (Auth.js)              - Omega: run controller + agents                    │
+                    │        │                                   (Tirion, Bug Analyst, PR reviewer, Reporter)    │
+                    │        │                               - Judge (plain code)                                │
+                    │        │                               - git + GitHub API (push, PRs, comments)            │
+                    │        │                                    │                                              │
+                    │        │                                    ├──▶ run container (sealed, one per run)       │
+                    │        │                                    │     repo checkout, npm install, StrykerJS,   │
+                    │        │                                    │     test runs, Tirion's file edits           │
+                    └────────┼────────────────────────────────────┼──────────────────────────────────────────────┘
+                             │                                    │
+                             ▼                                    ▼
+                     ┌───────────────────── Neon PostgreSQL ─────────────────────┐
+                     │ app tables · job journal · commands · heartbeats ·        │
+                     │ Omega durable run store                                   │
+                     └────────────────────────────────────────────────────────────┘
+
+ External: GitHub API · SonarQube Cloud · AI model API (Muse Ember 1.1)
+```
+
+| Component | Responsibility | Does not |
+|---|---|---|
+| **web** (`apps/web`) | Sign-in, repository picker, settings, dashboard, report, writing commands | Run jobs, call AI models, push to GitHub |
+| **worker** (`apps/worker`) | Everything a run does: schedule, scan, rounds, agents, Judge, merge, SonarQube, push, comment, report | Serve pages |
+| **run container** | Holds the checked-out repository and runs its install, tests and StrykerJS | Hold secrets, reach the database, push to GitHub |
+| **Neon PostgreSQL** | Single source of truth for app data and Omega's saved progress | |
+| **Omega** | Durable runs, agent sessions, resume after a crash | |
+
+Shared code lives in `packages/db` (tables and queries) and `packages/shared` (types such as `Job` and `Run`).
+
+## Repository layout
+
+```
+saboteur/
+  apps/
+    web/        Next.js: pages, sign-in, dashboard, API routes
+    worker/     Node: scheduler, Omega agents, StrykerJS driver, Judge, git, GitHub
+  packages/
+    db/         schema, migrations, queries (used by both apps)
+    shared/     shared types and constants
+  docker/
+    runner/     image for run containers (Node, git, StrykerJS)
+  docker-compose.yml
+  runs/         readable run logs, one folder per run
+  docs/
+```
+
+## How web and worker talk
+
+They never call each other. **They talk through the database.** See [ADR-0003](adr/0003-nextjs-plus-worker-via-database.md).
+
+- **Worker to web:** the worker writes everything it does to the job journal (`events`, `jobs`, `attempts`, `tests` and so on). The dashboard reads those tables. During a run, the page refreshes every few seconds, or the server streams new events.
+- **Web to worker:** buttons write a row to `commands`. The worker picks it up with PostgreSQL `LISTEN/NOTIFY`, and also polls every few seconds as a fallback.
+- **Liveness:** the worker writes a heartbeat every 5 seconds. If it stops for 30 seconds, the dashboard shows the worker as down.
+
+## A night, start to finish
+
+```
+01:00  scheduler starts a run (or "Run now")
+  │
+  ├─ 1. Prepare main: fetch, compute changed lines since last_scanned_main_sha (all lines on first run)
+  ├─ 2. Baseline: install and run the existing tests. If they fail, stop and report.
+  ├─ 3. Scan: StrykerJS per service, category by category; save missed bugs
+  ├─ 4. Rounds on main: one job per service per round (see 03-engine.md)
+  │      └─ after each service's last job: SonarQube check on its workbench file
+  ├─ 5. Wrap up main: merge workbench → real test files, final SonarQube check,
+  │      one commit, push branch, open PR (ready for review)
+  ├─ 6. For each open PR with new commits: steps 2–5 on its changed lines,
+  │      push one commit into the PR, PR reviewer agent, edit the summary comment
+  ├─ 7. Reporter agent writes captions; report saved
+  └─ 8. last_scanned_main_sha advances; run marked complete
+```
+
+If the time limit is reached during any step, the run goes to **wrap-up** (see [06-durability.md](06-durability.md)).
+
+## Deployment
+
+One Google Cloud Compute Engine VM runs Docker Compose with `web` and `worker`, and starts run containers as needed. The database is on Neon. See [ADR-0004](adr/0004-gce-vm-plus-neon.md).
+
+- `docker-compose.yml`: `web` and `worker` with `restart: always`. The worker gets access to the Docker socket to start run containers.
+- Secrets (`DATABASE_URL`, GitHub OAuth client secret, AI model key, SonarQube token, encryption key for stored GitHub tokens) are in environment variables on the VM, never in images or run containers.
+- The same Compose file runs locally for development, pointing at a Neon branch or a local PostgreSQL.
+
+## Run container sandbox
+
+- One container per target (main or a PR), from the `docker/runner` image.
+- Memory and CPU limits. Assumption: 4 GB and 2 CPUs, tuned after measuring.
+- No secrets in its environment. No database access.
+- Network allowed only to the npm registry and GitHub (read-only clone). Assumption: done with a Docker network and an egress proxy. To be confirmed during build.
+- Tirion and the Judge act on the checkout through the worker: the worker runs commands inside the container and reads or writes files there. The GitHub token never enters it.
+- Deleted at the end of the target's work.
+
+## Scale and reliability
+
+- One user, one repository, one run at a time. A run that is still going when the next is due makes the next one wait.
+- The worker is the only heavy process. If it crashes, Compose restarts it and Omega resumes the run.
+- The database is off the VM, so even a hard VM reset loses nothing that was saved.
+- Monitoring: the heartbeat, the `events` table and the `runs/` log. No external alerting for the hackathon.
+
+## What to revisit if it grows
+
+- More repositories or users: a queue with several workers, per-repository limits, and GitHub App installation instead of user OAuth.
+- Faster nights: several run containers in parallel on a bigger VM.
+- Private repositories: GitHub App permissions and stricter sandboxing.

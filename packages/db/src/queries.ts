@@ -198,6 +198,66 @@ export async function listTests(db: Db, filter: { targetId?: string; serviceId?:
     .orderBy(asc(s.tests.seq));
 }
 
+// ---- run-wide reads for the report -----------------------------------------------------------
+
+export async function listServicesForRun(db: Db, runId: string) {
+  const rows = await db
+    .select({ service: s.services, target: s.targets })
+    .from(s.services)
+    .innerJoin(s.targets, eq(s.services.targetId, s.targets.id))
+    .where(eq(s.targets.runId, runId))
+    .orderBy(asc(s.targets.createdAt), asc(s.services.path));
+  return rows;
+}
+
+export async function listJobsForRun(db: Db, runId: string) {
+  const rows = await db
+    .select({ job: s.jobs, service: s.services, target: s.targets })
+    .from(s.jobs)
+    .innerJoin(s.services, eq(s.jobs.serviceId, s.services.id))
+    .innerJoin(s.targets, eq(s.jobs.targetId, s.targets.id))
+    .where(eq(s.targets.runId, runId))
+    .orderBy(asc(s.jobs.createdAt));
+  return rows;
+}
+
+export async function listTestsForRun(db: Db, runId: string) {
+  const rows = await db
+    .select({ test: s.tests, service: s.services, target: s.targets })
+    .from(s.tests)
+    .innerJoin(s.services, eq(s.tests.serviceId, s.services.id))
+    .innerJoin(s.targets, eq(s.tests.targetId, s.targets.id))
+    .where(eq(s.targets.runId, runId))
+    .orderBy(asc(s.tests.createdAt));
+  return rows;
+}
+
+/** How many mutants were skipped, by reason, so the headline percentage is honest (ADR-0012). */
+export async function countSkippedMutants(db: Db, runId: string) {
+  const result = await db.execute(sql`
+    select m.skip_reason as reason, count(*)::int as n
+    from mutants m
+    join services sv on sv.id = m.service_id
+    join targets t on t.id = sv.target_id
+    where t.run_id = ${runId} and m.skip_reason is not null
+    group by m.skip_reason`);
+  const out: Record<string, number> = { noise: 0, same_line: 0, remembered_verdict: 0 };
+  for (const row of result.rows as { reason: string; n: number }[]) out[row.reason] = Number(row.n);
+  return out;
+}
+
+/** The attempts of every job of a run, newest last, for the Reporter's view of the journal. */
+export async function listAttemptsForRun(db: Db, runId: string) {
+  const rows = await db
+    .select({ attempt: s.attempts })
+    .from(s.attempts)
+    .innerJoin(s.jobs, eq(s.attempts.jobId, s.jobs.id))
+    .innerJoin(s.targets, eq(s.jobs.targetId, s.targets.id))
+    .where(eq(s.targets.runId, runId))
+    .orderBy(asc(s.attempts.createdAt));
+  return rows.map((r) => r.attempt);
+}
+
 // ---- analyses, comments, verdicts ------------------------------------------------------------
 
 export async function insertAnalysis(db: Db, values: Insert<typeof s.analyses>) {

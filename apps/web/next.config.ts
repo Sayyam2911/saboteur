@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 
 // Sent with every page: no framing by other sites (clickjacking), no MIME sniffing, no full URLs
@@ -15,7 +16,9 @@ const config: NextConfig = {
   transpilePackages: ["@saboteur/db", "@saboteur/shared"],
   // A small self-contained server for the Docker image (docker/web.Dockerfile).
   output: "standalone",
-  outputFileTracingRoot: new URL("../..", import.meta.url).pathname,
+  // A real file path, not a URL path: on Windows `URL.pathname` gives "/C:/Users/My%20Name/..."
+  // (leading slash, escaped spaces), which Turbopack cannot open.
+  outputFileTracingRoot: fileURLToPath(new URL("../..", import.meta.url)),
   serverExternalPackages: ["pg"],
   poweredByHeader: false,
   async headers() {

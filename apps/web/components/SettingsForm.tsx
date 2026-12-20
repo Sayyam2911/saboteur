@@ -132,7 +132,7 @@ export function SettingsForm({ values }: { values: Record<string, string> }) {
             </span>
           ) : null}
           {Object.keys(e).length ? (
-            <span className="note-err" role="alert" id={`${id}-error`}>
+            <span className="note-err" role="alert">
               Some fields need a fix.
             </span>
           ) : null}

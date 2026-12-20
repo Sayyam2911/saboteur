@@ -35,10 +35,19 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
         // The next tick tries again.
       }
     };
-    const id = setInterval(tick, POLL_MS);
+    // Only poll while the tab is visible; catch up at once when it comes back (a phone left on
+    // the nightstand should not ask the server every 3 seconds all night).
+    const id = setInterval(() => {
+      if (!document.hidden) void tick();
+    }, POLL_MS);
+    const onVisible = () => {
+      if (!document.hidden) void tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       stop = true;
       clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [router]);
 

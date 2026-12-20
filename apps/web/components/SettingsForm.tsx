@@ -24,7 +24,8 @@ function Field({ name, label, hint, value, error, multiline, placeholder, onChan
     name,
     defaultValue: value,
     placeholder,
-    "aria-describedby": hint ? `${id}-hint` : undefined,
+    // The hint and, when there is one, the error are read out with the field.
+    "aria-describedby": [hint ? `${id}-hint` : "", error ? `${id}-error` : ""].filter(Boolean).join(" ") || undefined,
     "aria-invalid": Boolean(error),
     onChange: onChange ? (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(e.target.value) : undefined,
   };
@@ -38,7 +39,7 @@ function Field({ name, label, hint, value, error, multiline, placeholder, onChan
       ) : null}
       {multiline ? <textarea {...common} /> : <input {...common} />}
       {error ? (
-        <span className="note-err" role="alert">
+        <span className="note-err" role="alert" id={`${id}-error`}>
           {error}
         </span>
       ) : null}
@@ -131,7 +132,7 @@ export function SettingsForm({ values }: { values: Record<string, string> }) {
             </span>
           ) : null}
           {Object.keys(e).length ? (
-            <span className="note-err" role="alert">
+            <span className="note-err" role="alert" id={`${id}-error`}>
               Some fields need a fix.
             </span>
           ) : null}

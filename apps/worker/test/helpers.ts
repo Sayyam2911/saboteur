@@ -28,17 +28,28 @@ export class SimExecutor implements Executor {
   testCalls: string[] = [];
   /** Override to script exit codes; defaults to a faithful simulation. */
   script: ((cmd: string, src: string, workbench: string, call: number) => number) | null = null;
+  /** Answers `npx stryker run` by writing a report; set by tests that scan. */
+  onStryker: (() => Promise<void>) | null = null;
   private readonly root: string;
-  constructor(root: string) {
+  private readonly servicePath: string;
+  private readonly workbenchPath: string;
+  constructor(root: string, servicePath = SERVICE_PATH, workbenchPath = WORKBENCH) {
     this.root = root;
+    this.servicePath = servicePath;
+    this.workbenchPath = workbenchPath;
   }
   async exec(command: string, options?: Parameters<Executor["exec"]>[1]): Promise<ExecResult> {
     if (command.startsWith("git ")) return this.real.exec(command, options);
+    if (command.startsWith("npm install")) return { code: 0, stdout: "", stderr: "", timedOut: false };
+    if (command.startsWith("npx stryker")) {
+      await this.onStryker?.();
+      return { code: 0, stdout: "", stderr: "", timedOut: false };
+    }
     this.testCalls.push(command);
-    const src = await readFile(join(this.root, SERVICE_PATH), "utf8");
+    const src = await readFile(join(this.root, this.servicePath), "utf8");
     let workbench = "";
     try {
-      workbench = await readFile(join(this.root, WORKBENCH), "utf8");
+      workbench = await readFile(join(this.root, this.workbenchPath), "utf8");
     } catch {
       // none yet
     }
@@ -61,15 +72,27 @@ export interface Fixture {
 }
 
 /** A one-service project, a database with one pending job for the `>` mutant, and a context. */
-export async function makeFixture(ai: AiClient): Promise<Fixture> {
+export interface FixtureOptions {
+  /** Seed one pending job for the `>` mutant of `src/refund.service.ts` (default true). */
+  seedJob?: boolean;
+  /** Extra project files, relative path to content; committed before the run starts. */
+  files?: Record<string, string>;
+  servicePath?: string;
+  workbenchPath?: string;
+  dependencies?: string[];
+}
+
+export async function makeFixture(ai: AiClient, opts: FixtureOptions = {}): Promise<Fixture> {
+  const seedJob = opts.seedJob ?? true;
   const root = await mkdtemp(join(tmpdir(), "sab-engine-"));
   const put = async (rel: string, content: string) => {
     await mkdir(dirname(join(root, rel)), { recursive: true });
     await writeFile(join(root, rel), content);
   };
   await put("package.json", JSON.stringify({ name: "p", devDependencies: { vitest: "1" } }));
-  await put(SERVICE_PATH, SRC);
-  const exec = new SimExecutor(root);
+  if (seedJob) await put(SERVICE_PATH, SRC);
+  for (const [rel, content] of Object.entries(opts.files ?? {})) await put(rel, content);
+  const exec = new SimExecutor(root, opts.servicePath ?? SERVICE_PATH, opts.workbenchPath ?? WORKBENCH);
   await exec.real.exec("git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -q -m init", { cwd: root });
 
   const { db, close } = await createTestDb();
@@ -77,12 +100,14 @@ export async function makeFixture(ai: AiClient): Promise<Fixture> {
   const [repo] = await db.insert(Q.schema.repositories).values({ userId: user!.id, owner: "o", name: "r" }).returning();
   const run = await Q.createRun(db, { repositoryId: repo!.id, trigger: "manual", status: "working" });
   const target = await Q.createTarget(db, { runId: run.id, kind: "main", status: "working" });
-  const service = await Q.upsertService(db, { targetId: target.id, path: SERVICE_PATH, category: "service" });
-  await Q.updateService(db, service.id, { workbenchPath: WORKBENCH, testFilePath: null });
+  const service = seedJob
+    ? await Q.upsertService(db, { targetId: target.id, path: SERVICE_PATH, category: "service" })
+    : null;
+  if (service) await Q.updateService(db, service.id, { workbenchPath: WORKBENCH, testFilePath: null });
   const idx = SRC.indexOf(">");
-  await Q.insertMutants(db, [
+  if (service) await Q.insertMutants(db, [
     {
-      serviceId: service.id,
+      serviceId: service!.id,
       strykerId: "1",
       line: 2,
       column: idx - SRC.indexOf("\n") + 0,
@@ -95,8 +120,10 @@ export async function makeFixture(ai: AiClient): Promise<Fixture> {
       fingerprint: "fp-1",
     },
   ]);
-  const [mutant] = await Q.listMutants(db, service.id);
-  const [job] = await Q.insertJobs(db, [{ targetId: target.id, serviceId: service.id, mutantIds: [mutant!.id], queue: "survived" }]);
+  const [mutant] = service ? await Q.listMutants(db, service.id) : [];
+  const [job] = service
+    ? await Q.insertJobs(db, [{ targetId: target.id, serviceId: service.id, mutantIds: [mutant!.id], queue: "survived" }])
+    : [];
 
   const ctx: TargetContext = {
     db,
@@ -112,13 +139,13 @@ export async function makeFixture(ai: AiClient): Promise<Fixture> {
     changedLines: null,
     settings: DEFAULT_SETTINGS,
     testCommand: "npm test",
-    dependencies: new Set(["vitest"]),
+    dependencies: new Set(opts.dependencies ?? ["vitest"]),
     shouldStop: () => false,
     sleep: async () => {},
     aiTimeoutSec: 60,
     testTimeoutMs: 30_000,
   };
-  return { ctx, exec, root, jobId: job!.id, serviceId: service.id, close };
+  return { ctx, exec, root, jobId: job?.id ?? "", serviceId: service?.id ?? "", close };
 }
 
 export { StopRequested };

@@ -70,6 +70,7 @@ export function runProcess(
   });
 }
 
+/** The platform shell (`sh` on Linux, `cmd` on a developer's Windows machine). */
 export class LocalExecutor implements Executor {
   exec(command: string, options: ExecOptions = {}): Promise<ExecResult> {
     return runProcess(command, [], { ...options, shell: true });
@@ -93,9 +94,12 @@ export class DockerExecutor implements Executor {
   }
 }
 
-/** Quote one argument for a POSIX shell (the run container's shell). */
+/**
+ * Quote one argument. Double quotes work in both `sh` (the run container) and `cmd` (a
+ * developer's Windows machine); inside them `\`, `"`, `$` and a backtick are escaped for `sh`.
+ */
 export function shQuote(value: string): string {
-  return `'${value.replaceAll("'", `'\\''`)}'`;
+  return `"${value.replace(/[\\"$`]/g, "\\$&")}"`;
 }
 
 /** Keep the head and tail of long output, which is where test failures and stack traces are. */

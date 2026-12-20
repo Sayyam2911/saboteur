@@ -210,7 +210,8 @@ describe("static checks", () => {
 
 describe("buildTestCommand", () => {
   it("adds -- for npm scripts and escapes the test name for -t", () => {
-    expect(buildTestCommand("npm test", "a.test.ts")).toBe("npm test -- 'a.test.ts'");
-    expect(buildTestCommand("npx vitest run", "a.test.ts", "adds (1)")).toBe("npx vitest run 'a.test.ts' -t 'adds \\(1\\)'");
+    expect(buildTestCommand("npm test", "a.test.ts")).toBe('npm test -- "a.test.ts"');
+    // The regex escape `\(` is written `\\(` inside double quotes so sh passes `\(` on.
+    expect(buildTestCommand("npx vitest run", "a.test.ts", "adds (1)")).toBe('npx vitest run "a.test.ts" -t "adds \\\\(1\\\\)"');
   });
 });

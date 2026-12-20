@@ -8,7 +8,14 @@ import { Worker } from "./worker.ts";
 const log = (message: string, data?: Record<string, unknown>) =>
   console.log(`${new Date().toISOString()} ${message}${data ? ` ${JSON.stringify(data)}` : ""}`);
 
-const config = loadConfig();
+let config: ReturnType<typeof loadConfig>;
+try {
+  config = loadConfig();
+} catch (err) {
+  // A settings mistake gets one clear line, not a stack trace.
+  console.error(`Saboteur worker can't start: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+}
 const handle = connect(config.databaseUrl);
 await runMigrations(handle.db, migrationsFolder);
 const ai = await buildAi(handle.db, config);
@@ -26,7 +33,11 @@ const worker = new Worker({
 
 let stopping = false;
 const shutdown = async (signal: string) => {
-  if (stopping) return;
+  if (stopping) {
+    // Asked twice (a second Ctrl+C): stop now; the run still resumes on the next start.
+    log(`${signal} again: exiting at once`);
+    process.exit(1);
+  }
   stopping = true;
   log(`${signal}: stopping; an unfinished run resumes when the worker starts again`);
   await worker.stop();

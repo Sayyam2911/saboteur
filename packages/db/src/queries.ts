@@ -13,6 +13,11 @@ function one<T>(rows: T[], what: string): T {
 
 // ---- repositories, runs, targets -------------------------------------------------------------
 
+export async function getUser(db: Db, id: string) {
+  const [row] = await db.select().from(s.users).where(eq(s.users.id, id));
+  return row ?? null;
+}
+
 export async function getActiveRepository(db: Db) {
   const [row] = await db.select().from(s.repositories).where(eq(s.repositories.active, true)).limit(1);
   return row ?? null;
@@ -52,6 +57,15 @@ export async function findUnfinishedRun(db: Db, repositoryId: string) {
     .orderBy(asc(s.runs.createdAt))
     .limit(1);
   return row ?? null;
+}
+
+export async function hasQueuedRun(db: Db, repositoryId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: s.runs.id })
+    .from(s.runs)
+    .where(and(eq(s.runs.repositoryId, repositoryId), eq(s.runs.status, "queued")))
+    .limit(1);
+  return Boolean(row);
 }
 
 export async function latestRun(db: Db, repositoryId: string) {

@@ -1,0 +1,100 @@
+import { hostname } from "node:os";
+import { join } from "node:path";
+
+export interface WorkerConfig {
+  databaseUrl: string;
+  /** App key the stored GitHub tokens are encrypted with. */
+  encryptionKey: string;
+  /** Overrides the stored token (development). */
+  githubToken: string | null;
+  githubApiUrl: string | null;
+  /** Overrides the noreply address derived from the signed-in user. */
+  authorEmail: string | null;
+  workerId: string;
+  workDir: string;
+  runsDir: string;
+  runEnv: "local" | "docker";
+  runnerImage: string;
+  runMemory: string;
+  runCpus: string;
+  runNetwork: string | null;
+  aiMode: "tirion" | "offline";
+  /** Folder of fixture `*.json` files for offline mode. */
+  fixturesDir: string | null;
+  /** Answer repeated Tirion requests from `ai_responses` (docs/02 "Development and demo aids"). */
+  aiReplay: boolean;
+  tirionBin: string;
+  /** The design assumes Muse Ember 1.1 (docs/09 open question 1). */
+  tirionModel: string;
+  tirionProfile: string | null;
+  tirionEffort: string | null;
+  aiTimeoutSec: number;
+  testTimeoutMs: number;
+  sonarHost: string;
+  sonarToken: string | null;
+  sonarOrganization: string | null;
+  reportBaseUrl: string | null;
+  heartbeatMs: number;
+  pollMs: number;
+}
+
+type Env = Record<string, string | undefined>;
+
+function int(env: Env, key: string, fallback: number): number {
+  const raw = env[key];
+  if (raw === undefined || raw === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`${key} must be a positive number, got "${raw}"`);
+  return n;
+}
+
+function oneOf<T extends string>(env: Env, key: string, allowed: readonly T[], fallback: T): T {
+  const raw = env[key];
+  if (raw === undefined || raw === "") return fallback;
+  if (!(allowed as readonly string[]).includes(raw)) throw new Error(`${key} must be one of ${allowed.join(", ")}, got "${raw}"`);
+  return raw as T;
+}
+
+const opt = (env: Env, key: string): string | null => (env[key] ? (env[key] as string) : null);
+
+/** Everything comes from environment variables, never from images (docs/02 "Deployment"). */
+export function loadConfig(env: Env = process.env, cwd = process.cwd()): WorkerConfig {
+  const databaseUrl = env.DATABASE_URL;
+  if (!databaseUrl) throw new Error("DATABASE_URL is not set");
+  const aiMode = oneOf(env, "AI_MODE", ["tirion", "offline"] as const, "tirion");
+  const fixturesDir = opt(env, "OFFLINE_FIXTURES_DIR");
+  if (aiMode === "offline" && !fixturesDir) throw new Error("AI_MODE=offline needs OFFLINE_FIXTURES_DIR");
+  const githubToken = opt(env, "GITHUB_TOKEN");
+  const encryptionKey = env.ENCRYPTION_KEY ?? "";
+  if (!githubToken && !encryptionKey) throw new Error("ENCRYPTION_KEY is not set (needed to decrypt the stored GitHub token)");
+  return {
+    databaseUrl,
+    encryptionKey,
+    githubToken,
+    githubApiUrl: opt(env, "GITHUB_API_URL"),
+    authorEmail: opt(env, "GITHUB_NOREPLY_EMAIL"),
+    workerId: env.WORKER_ID || `worker-${hostname()}-${process.pid}`,
+    workDir: env.WORK_DIR || join(cwd, ".work"),
+    runsDir: env.RUNS_DIR || join(cwd, "runs"),
+    runEnv: oneOf(env, "RUN_ENV", ["local", "docker"] as const, "local"),
+    runnerImage: env.RUNNER_IMAGE || "saboteur-runner",
+    runMemory: env.RUN_MEMORY || "4g",
+    runCpus: env.RUN_CPUS || "2",
+    runNetwork: opt(env, "RUN_NETWORK"),
+    aiMode,
+    fixturesDir,
+    aiReplay: env.AI_REPLAY === "true",
+    tirionBin: env.TIRION_BIN || "tirion",
+    tirionModel: env.TIRION_MODEL || "muse-ember-1.1",
+    tirionProfile: opt(env, "TIRION_PROVIDER_PROFILE"),
+    tirionEffort: opt(env, "TIRION_REASONING_EFFORT"),
+    aiTimeoutSec: int(env, "AI_TIMEOUT_SEC", 1800),
+    testTimeoutMs: int(env, "TEST_TIMEOUT_MS", 10 * 60_000),
+    sonarHost: env.SONAR_HOST_URL || "https://sonarcloud.io",
+    sonarToken: opt(env, "SONAR_TOKEN"),
+    sonarOrganization: opt(env, "SONAR_ORGANIZATION"),
+    reportBaseUrl: opt(env, "REPORT_BASE_URL"),
+    heartbeatMs: int(env, "HEARTBEAT_MS", 5_000),
+    pollMs: int(env, "POLL_MS", 3_000),
+  };
+}

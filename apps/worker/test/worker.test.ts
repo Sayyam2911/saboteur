@@ -139,8 +139,9 @@ describe("Worker", () => {
   it("does nothing, and does not crash, when no repository is monitored", async () => {
     const { db, close } = await createTestDb();
     const worker = new Worker({ db, workerId: "w", pollMs: 60_000, heartbeatMs: 60_000, now: () => new Date(), loadDeps: async () => Promise.reject(new Error("unused")) });
-    await worker.start();
-    await worker.whenIdle();
+    await expect(worker.start()).resolves.toBeUndefined();
+    await expect(worker.whenIdle()).resolves.toBeUndefined();
+    expect(await Q.getActiveRepository(db)).toBeNull();
     await worker.stop();
     await close();
   });

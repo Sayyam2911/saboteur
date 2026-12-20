@@ -41,6 +41,8 @@ export class Worker {
   private pumping = false;
   private again = false;
   private nextNightly: Date | null = null;
+  /** The start time and zone `nextNightly` was worked out from; a settings change recomputes it. */
+  private nightlyKey = "";
   private blockedUntil = 0;
   private readonly failures = new Map<string, number>();
   private timers: NodeJS.Timeout[] = [];
@@ -152,6 +154,12 @@ export class Worker {
     if (!repo) return;
     const settings = resolveSettings(repo.settings);
     const now = this.o.now();
+    const key = `${repo.id} ${settings.nightlyStart} ${settings.timezone}`;
+    if (key !== this.nightlyKey) {
+      // First pass, a new repository, or the start time or zone changed on the settings page.
+      this.nightlyKey = key;
+      this.nextNightly = nextNightlyStart(now, settings.nightlyStart, settings.timezone);
+    }
     this.nextNightly ??= nextNightlyStart(now, settings.nightlyStart, settings.timezone);
     if (now.getTime() < this.nextNightly.getTime()) return;
     this.nextNightly = nextNightlyStart(now, settings.nightlyStart, settings.timezone);

@@ -126,6 +126,22 @@ describe("Worker", () => {
     expect((await Q.getRun(x.db, x.executed[1]!))?.trigger).toBe("nightly");
   });
 
+  it("follows a new nightly start time from the settings page without a restart", async () => {
+    // 23:30 in Kolkata; the default start is 01:00, then the user moves it to 23:45 the same night.
+    const x = (h = await setup({ start: new Date("2026-12-20T18:00:00Z") }));
+    await x.worker.start();
+    expect(x.executed).toHaveLength(0);
+    await Q.updateRepositorySettings(x.db, x.repoId, { nightlyStart: "23:45", timezone: "Asia/Kolkata" });
+    x.clock.now = new Date("2026-12-20T18:01:00Z"); // the next poll, a few seconds later
+    await x.worker.pump();
+    expect(x.executed).toHaveLength(0);
+    x.clock.now = new Date("2026-12-20T18:16:00Z"); // 23:46 in Kolkata
+    await x.worker.pump();
+    await x.worker.whenIdle();
+    expect(x.executed).toHaveLength(1);
+    expect((await Q.getRun(x.db, x.executed[0]!))?.trigger).toBe("nightly");
+  });
+
   it("gives up on a run that keeps failing instead of looping", async () => {
     const x = (h = await setup({ fail: true, maxRunFailures: 2 }));
     const run = await Q.createRun(x.db, { repositoryId: x.repoId, trigger: "manual", status: "queued" });

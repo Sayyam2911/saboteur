@@ -65,7 +65,7 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
         <div style={{ marginTop: 40 }}>
           <div className="row" style={{ justifyContent: "space-between" }}>
             <span style={{ fontSize: 18 }}>
-              <b style={{ fontWeight: 500 }}>{counts.done}</b> of {counts.total} jobs done · <span style={{ color: "#7FA0FF" }}>{counts.accepted} new tests</span>
+              <b style={{ fontWeight: 500 }}>{counts.done}</b> of {counts.total} jobs done · <span style={{ color: "#7FA0FF" }}>{counts.accepted} new test{counts.accepted === 1 ? "" : "s"}</span>
             </span>
             {run && !run.stopRequested ? <CommandButton type="stop_run" label="Stop and wrap up" className="btn btn-sm btn-ghost-night" /> : null}
           </div>
@@ -87,7 +87,7 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
                 </div>
                 <div style={{ marginTop: 28, display: "flex", flexDirection: "column", gap: 14 }}>
                   {job.mutants.map((m, i) => (
-                    <div key={i} className="mono" style={{ fontSize: "clamp(22px, 3vw, 40px)", letterSpacing: "-0.03em", lineHeight: 1.1 }}>
+                    <div key={i} className="mono" style={{ fontSize: "clamp(20px, 2.2vw, 30px)", letterSpacing: "-0.02em", lineHeight: 1.3 }}>
                       <span style={{ fontSize: 14, color: "#8D97B8", letterSpacing: 0, display: "block", marginBottom: 8 }}>line {m.line} · {m.mutator}</span>
                       <span style={{ color: "#5A6690", textDecoration: "line-through" }}>{m.original}</span>
                       <span style={{ color: "#8D97B8" }}> → </span>

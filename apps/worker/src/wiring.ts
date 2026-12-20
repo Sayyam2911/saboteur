@@ -5,7 +5,7 @@ import type { AiClient } from "./ai/client.ts";
 import { FixtureAi } from "./ai/fake.ts";
 import { TirionCli } from "./ai/tirion-cli.ts";
 import type { WorkerConfig } from "./config.ts";
-import { decryptToken } from "./crypto.ts";
+import { decryptToken } from "@saboteur/shared/crypto";
 import { DockerEnvironment, LocalEnvironment, type RunEnvironment } from "./env/environment.ts";
 import { LocalExecutor } from "./exec/executor.ts";
 import { githubAuthEnv } from "./git/git.ts";

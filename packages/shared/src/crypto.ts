@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
 
-// The GitHub token is stored encrypted in `users.access_token`; only the worker decrypts it,
-// outside the run containers (docs/08-github.md). AES-256-GCM, key derived from the app key.
+// The GitHub token is stored encrypted in `users.access_token`. The web app encrypts it at sign-in;
+// only the worker decrypts it, outside the run containers (docs/08-github.md). AES-256-GCM, key
+// derived from the app key. Imported as `@saboteur/shared/crypto` so browser code never pulls it in.
 
 const PREFIX = "v1";
 

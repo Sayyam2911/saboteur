@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { decryptToken, encryptToken } from "../src/crypto.ts";
+import { decryptToken, encryptToken } from "@saboteur/shared/crypto";
 import { LocalEnvironment, containerName, dockerRunArgs } from "../src/env/environment.ts";
 import { LocalExecutor, mapToContainer } from "../src/exec/executor.ts";
 

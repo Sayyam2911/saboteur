@@ -30,6 +30,9 @@ const REPORT: StrykerReport = {
 
 class FakeGitHub implements GitHub {
   pulls: { number: number; url: string; head: string }[] = [];
+  async getBranchSha() {
+    return "main-sha";
+  }
   async listOpenPulls(): Promise<PullInfo[]> {
     return [];
   }

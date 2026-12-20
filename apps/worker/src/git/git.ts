@@ -104,6 +104,11 @@ export class Git {
     await this.run(`checkout -q --detach ${shQuote(ref)}`);
   }
 
+  /** Changed lines for any `git diff` revision range, e.g. `origin/main...<sha>` for a PR. */
+  async changedLinesRange(range: string): Promise<ChangedLines> {
+    return parseChangedLines(await this.run(`diff -U0 --no-color --no-ext-diff ${shQuote(range)}`));
+  }
+
   async changedLines(base: string, head: string): Promise<ChangedLines> {
     return parseChangedLines(await this.run(`diff -U0 --no-color --no-ext-diff ${shQuote(base)} ${shQuote(head)}`));
   }

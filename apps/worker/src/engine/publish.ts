@@ -30,7 +30,8 @@ export interface PublishInput {
   /** yyyy-mm-dd, for main's `saboteur/<date>` branch. */
   date: string;
   prTitle: string;
-  prBody: string;
+  /** Text, or a function called when the PR is opened so it can read the night's final numbers. */
+  prBody: string | (() => Promise<string>);
 }
 
 export type PublishStatus = "nothing" | "pushed" | "conflict" | "push_failed";
@@ -75,7 +76,7 @@ export function buildCommitMessage(kind: "main" | "pr", described: readonly { te
   return `${subject}\n\n${body}`;
 }
 
-async function withRetries<T>(ctx: TargetContext, what: string, fn: () => Promise<T>, tries = 4): Promise<T> {
+async function withRetries<T>(ctx: Pick<TargetContext, "recorder" | "sleep">, what: string, fn: () => Promise<T>, tries = 4): Promise<T> {
   for (let n = 0; ; n++) {
     try {
       return await fn();
@@ -148,11 +149,11 @@ export async function publishTarget(ctx: TargetContext, input: PublishInput): Pr
   await recorder.event("push.done", { branch, commitSha, tests: tests.length });
 
   if (input.kind === "main") {
+    const existing = await withRetries(ctx, "find PR", () => input.gh.findOpenPull(branch));
+    const body = existing ? "" : typeof input.prBody === "function" ? await input.prBody() : input.prBody;
     const pr =
-      (await withRetries(ctx, "find PR", () => input.gh.findOpenPull(branch))) ??
-      (await withRetries(ctx, "open PR", () =>
-        input.gh.createPull({ title: input.prTitle, head: branch, base: input.baseBranch, body: input.prBody }),
-      ));
+      existing ??
+      (await withRetries(ctx, "open PR", () => input.gh.createPull({ title: input.prTitle, head: branch, base: input.baseBranch, body })));
     await Q.updateTarget(db, ctx.targetId, { prUrl: pr.url, branch });
     await recorder.event("pr.opened", { url: pr.url, number: pr.number });
     return { ...base, status: "pushed", commitSha, branch, prUrl: pr.url, prNumber: pr.number };
@@ -162,7 +163,7 @@ export async function publishTarget(ctx: TargetContext, input: PublishInput): Pr
 
 /** The one summary comment per PR: created on the first run, edited on later ones (docs/04 4.4). */
 export async function upsertSummaryComment(
-  ctx: TargetContext,
+  ctx: Pick<TargetContext, "db" | "recorder" | "repositoryId" | "sleep">,
   gh: GitHub,
   prNumber: number,
   body: string,

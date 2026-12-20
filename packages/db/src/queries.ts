@@ -23,6 +23,11 @@ export async function getRepository(db: Db, id: string) {
   return row ?? null;
 }
 
+/** Advances only when a main target completes, so an interrupted run skips nothing (docs/03 3.8). */
+export async function setLastScannedMainSha(db: Db, repositoryId: string, sha: string) {
+  await db.update(s.repositories).set({ lastScannedMainSha: sha }).where(eq(s.repositories.id, repositoryId));
+}
+
 export async function createRun(db: Db, values: Insert<typeof s.runs>) {
   return one(await db.insert(s.runs).values(values).returning(), "run");
 }

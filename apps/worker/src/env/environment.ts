@@ -26,6 +26,8 @@ export interface Checkout {
 
 export interface RunEnvironment {
   open(spec: CheckoutSpec): Promise<Checkout>;
+  /** Delete a target's checkout and container once its work is finished. Safe if it is already gone. */
+  release(key: string): Promise<void>;
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -62,6 +64,10 @@ export class LocalEnvironment implements RunEnvironment {
     }
     const executor = new LocalExecutor();
     return { root, executor, hostGit: new Git(executor, root), fresh, close: () => rm(root, { recursive: true, force: true }) };
+  }
+
+  async release(key: string): Promise<void> {
+    await rm(join(this.workRoot, key), { recursive: true, force: true });
   }
 }
 
@@ -135,10 +141,12 @@ export class DockerEnvironment implements RunEnvironment {
       executor: new DockerExecutor(name, root),
       hostGit: new Git(hostExecutor, root),
       fresh,
-      close: async () => {
-        await this.docker(["rm", "-f", name]);
-        await rm(root, { recursive: true, force: true });
-      },
+      close: () => this.release(spec.key),
     };
+  }
+
+  async release(key: string): Promise<void> {
+    await this.docker(["rm", "-f", containerName(key)]);
+    await rm(join(this.workRoot, key), { recursive: true, force: true });
   }
 }

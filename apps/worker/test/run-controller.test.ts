@@ -1,0 +1,382 @@
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { omegaDurableTaskStepIdempotencyKey } from "@future-agi/omega-core";
+import { afterEach, describe, expect, it } from "vitest";
+import * as Q from "@saboteur/db";
+import { createTestDb } from "@saboteur/db/testing";
+import { AiInfraError, type AiClient, type AiRequest, type AiResult } from "../src/ai/client.ts";
+import { FixtureAi, type Fixture as AiFixture } from "../src/ai/fake.ts";
+import { LocalEnvironment, type Checkout, type CheckoutSpec, type RunEnvironment } from "../src/env/environment.ts";
+import { LocalExecutor } from "../src/exec/executor.ts";
+import type { GitHub, PullInfo } from "../src/github/client.ts";
+import type { StrykerReport } from "../src/mutants/stryker-report.ts";
+import { PostgresDurableTaskJournalStore } from "../src/omega/journal-store.ts";
+import { PR_COMMENT_MARKER } from "../src/report/report.ts";
+import { RunSignals, executeRun, phaseState, runPhase, type RunDeps } from "../src/run/controller.ts";
+import type { SonarClient, SonarIssue } from "../src/sonar/client.ts";
+import { GOOD_TEST, SERVICE_PATH, SRC, SimExecutor } from "./helpers.ts";
+
+const SPEC = "src/refund.service.spec.ts";
+const NAME = "allows a refund equal to the payment";
+const WRITER: AiFixture = { role: "test_writer", output: { result: "TEST", testName: NAME, explanation: "boundary" }, appendToWritable: GOOD_TEST };
+const REPORTER: AiFixture = {
+  role: "reporter",
+  output: {
+    headline: "Boundary checks were missing. This second sentence is cut.",
+    patterns: ["Refund limits had no boundary test. Another sentence."],
+    captions: [{ path: SERVICE_PATH, caption: "Added a boundary test." }, { path: "src/unknown.ts", caption: "ignored" }],
+  },
+};
+const REVIEWER: AiFixture = { role: "pr_reviewer", output: { suspicions: [] } };
+
+const REPORT: StrykerReport = {
+  files: {
+    [SERVICE_PATH]: {
+      source: SRC,
+      mutants: [
+        {
+          id: "1",
+          mutatorName: "EqualityOperator",
+          replacement: ">=",
+          status: "Survived",
+          location: { start: { line: 2, column: SRC.split("\n")[1]!.indexOf(">") + 1 }, end: { line: 2, column: SRC.split("\n")[1]!.indexOf(">") + 2 } },
+        },
+      ],
+    },
+  },
+};
+
+class CleanSonar implements SonarClient {
+  async analyse(_r: string, files: string[]): Promise<Map<string, SonarIssue[]>> {
+    return new Map(files.map((f) => [f, []]));
+  }
+}
+
+class FakeGitHub implements GitHub {
+  pulls: { number: number; url: string; head: string; body: string }[] = [];
+  comments = new Map<number, string>();
+  open: PullInfo[] = [];
+  mainSha = "";
+  private next = 100;
+  async getBranchSha() {
+    return this.mainSha;
+  }
+  async listOpenPulls() {
+    return this.open;
+  }
+  async findOpenPull(head: string) {
+    return this.pulls.find((p) => p.head === head) ?? null;
+  }
+  async createPull(i: { head: string; body: string }) {
+    const p = { number: ++this.next, url: `https://github.test/pull/${this.next}`, head: i.head, body: i.body };
+    this.pulls.push(p);
+    return p;
+  }
+  async getPullDiff() {
+    return "";
+  }
+  async createComment(_n: number, body: string) {
+    const id = ++this.next;
+    this.comments.set(id, body);
+    return id;
+  }
+  async updateComment(id: number, body: string) {
+    this.comments.set(id, body);
+  }
+}
+
+/** Real clones of a real (bare) remote, with the tests and StrykerJS simulated. */
+class SimEnvironment implements RunEnvironment {
+  private readonly local: LocalEnvironment;
+  releases: string[] = [];
+  releaseThrowsOnce = false;
+  constructor(workRoot: string) {
+    this.local = new LocalEnvironment(workRoot);
+  }
+  async open(spec: CheckoutSpec): Promise<Checkout> {
+    const c = await this.local.open(spec);
+    const exec = new SimExecutor(c.root);
+    exec.extraFiles = [SPEC];
+    exec.onStryker = async () => {
+      const out = join(c.root, "reports/saboteur/mutation.json");
+      await mkdir(dirname(out), { recursive: true });
+      await writeFile(out, JSON.stringify(REPORT));
+    };
+    return { ...c, executor: exec };
+  }
+  async release(key: string) {
+    if (this.releaseThrowsOnce) {
+      this.releaseThrowsOnce = false;
+      throw new Error("worker killed");
+    }
+    this.releases.push(key);
+    await this.local.release(key);
+  }
+}
+
+interface World {
+  deps: RunDeps;
+  remote: string;
+  gh: FakeGitHub;
+  env: SimEnvironment;
+  logs: string;
+  newRun(): Promise<string>;
+  sh(cmd: string, cwd?: string): Promise<string>;
+  close(): Promise<void>;
+}
+let world: World | null = null;
+afterEach(async () => {
+  await world?.close();
+  world = null;
+});
+
+async function makeWorld(ai: AiClient): Promise<World> {
+  const sh = new LocalExecutor();
+  const run = async (cmd: string, cwd?: string) => {
+    const r = await sh.exec(cmd, { cwd });
+    if (r.code !== 0) throw new Error(`${cmd}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const remote = await mkdtemp(join(tmpdir(), "sab-remote-"));
+  await run("git init -q --bare", remote);
+  const seed = await mkdtemp(join(tmpdir(), "sab-seed-"));
+  await run("git init -q -b main", seed);
+  await mkdir(join(seed, "src"), { recursive: true });
+  await writeFile(join(seed, "package.json"), JSON.stringify({ name: "p", scripts: { test: "vitest run" }, devDependencies: { vitest: "1" } }));
+  await writeFile(join(seed, SERVICE_PATH), SRC);
+  await run('git add -A && git -c user.name=t -c user.email=t@t commit -q -m init', seed);
+  await run(`git push -q "${remote}" HEAD:refs/heads/main`, seed);
+
+  const { db, close } = await createTestDb();
+  const [user] = await db.insert(Q.schema.users).values({ githubId: 1, login: "s", accessToken: "x" }).returning();
+  const [repo] = await db.insert(Q.schema.repositories).values({ userId: user!.id, owner: "o", name: "r", defaultBranch: "main" }).returning();
+  const gh = new FakeGitHub();
+  gh.mainSha = await run("git rev-parse HEAD", seed);
+  const env = new SimEnvironment(await mkdtemp(join(tmpdir(), "sab-work-")));
+  const logs = await mkdtemp(join(tmpdir(), "sab-logs-"));
+  const deps: RunDeps = {
+    db,
+    ai,
+    sonar: new CleanSonar(),
+    gh,
+    env,
+    journal: new PostgresDurableTaskJournalStore(db),
+    repo: repo!,
+    repoUrl: remote,
+    gitEnv: {},
+    authorEmail: "1+s@users.noreply.github.com",
+    now: () => new Date("2026-12-21T01:00:00Z"),
+    sleep: async () => {},
+    logsRoot: logs,
+    reportBaseUrl: "https://saboteur.test",
+    aiTimeoutSec: 60,
+    testTimeoutMs: 30_000,
+    signals: new RunSignals(),
+  };
+  return {
+    deps,
+    remote,
+    gh,
+    env,
+    logs,
+    sh: run,
+    newRun: async () => (await Q.createRun(db, { repositoryId: repo!.id, trigger: "nightly" })).id,
+    close,
+  };
+}
+
+const events = async (w: World, runId: string) => (await Q.listEvents(w.deps.db, runId)).map((e) => e.type);
+
+/** A `feature` branch whose commit changes line 2 of the service, and an open PR for it. */
+async function openPr(w: World): Promise<PullInfo> {
+  const dir = await mkdtemp(join(tmpdir(), "sab-author-"));
+  await w.sh(`git clone -q -b main "${w.remote}" .`, dir);
+  await w.sh("git checkout -q -b feature", dir);
+  const file = join(dir, SERVICE_PATH);
+  await writeFile(file, (await readFile(file, "utf8")).replace("false : true;", "false : true; // reviewed"));
+  await w.sh('git -c user.name=a -c user.email=a@a commit -q -am "change"', dir);
+  await w.sh(`git push -q "${w.remote}" feature`, dir);
+  const pr: PullInfo = {
+    number: 5, title: "Tweak refunds", body: "", url: "https://github.test/pull/5", headRef: "feature",
+    headSha: await w.sh("git rev-parse HEAD", dir), headRepo: "o/r", baseRef: "main", baseSha: w.gh.mainSha, createdAt: "2026-12-20T00:00:00Z",
+  };
+  w.gh.open = [pr];
+  return pr;
+}
+
+describe("executeRun", () => {
+  it("runs a whole night on main: tests, branch, PR, report, log, and skips an unchanged main next night", async () => {
+    const ai = new FixtureAi([WRITER, REPORTER]);
+    const w = (world = await makeWorld(ai));
+    const runId = await w.newRun();
+    expect(await executeRun(w.deps, runId)).toBe("complete");
+
+    const run = (await Q.getRun(w.deps.db, runId))!;
+    expect(run.status).toBe("complete");
+    expect(run.endedAt).not.toBeNull();
+    const report = run.report as unknown as { headline: Record<string, number | null>; patterns: string[]; headlineCaption: string; captions: Record<string, string> };
+    expect(report.headline).toMatchObject({ before: 0, after: 100, testsAddedMain: 1 });
+    expect(report.headlineCaption).toBe("Boundary checks were missing.");
+    expect(report.patterns).toEqual(["Refund limits had no boundary test."]);
+    expect(report.captions).toEqual({ [SERVICE_PATH]: "Added a boundary test." });
+
+    const files = await w.sh("git ls-tree -r --name-only saboteur/2026-12-21", w.remote);
+    expect(files).toContain(SPEC);
+    expect(files).not.toContain("saboteur.test.ts");
+    expect(w.gh.pulls).toHaveLength(1);
+    expect(w.gh.pulls[0]?.body).toContain("Saboteur: stronger tests");
+    expect(w.gh.pulls[0]?.body).toContain("[Full report](https://saboteur.test/runs/");
+    expect((await Q.getRepository(w.deps.db, w.deps.repo.id))?.lastScannedMainSha).toBe(w.gh.mainSha);
+    expect(w.env.releases).toHaveLength(1);
+    expect(await readFile(join(w.logs, runId, "run.log"), "utf8")).toContain("run.started");
+
+    // Next night: nothing changed on main, so no AI work and no new PR.
+    const modelCalls = ai.calls.length;
+    const second = await w.newRun();
+    expect(await executeRun(w.deps, second)).toBe("complete");
+    const [target] = await Q.listTargets(w.deps.db, second);
+    expect([target?.status, target?.skipReason]).toEqual(["skipped", "no new commits on the default branch since the last run"]);
+    expect(ai.calls.slice(modelCalls).map((c) => c.role)).toEqual(["reporter"]);
+    expect(w.gh.pulls).toHaveLength(1);
+  });
+
+  it("works an open PR after main, pushes into it, keeps one comment, and skips it until it changes", async () => {
+    const ai = new FixtureAi([WRITER, REVIEWER, REPORTER]);
+    const w = (world = await makeWorld(ai));
+    const pr = await openPr(w);
+    const runId = await w.newRun();
+    expect(await executeRun(w.deps, runId)).toBe("complete");
+
+    const targets = await Q.listTargets(w.deps.db, runId);
+    expect(targets.map((t) => [t.kind, t.status])).toEqual([["main", "pushed"], ["pr", "pushed"]]);
+    const log = await w.sh("git log -1 --format=%an%n%s feature", w.remote);
+    expect(log).toContain("Saboteur");
+    expect(log).toContain("test: add 1 tests for this PR [saboteur]");
+    expect([...w.gh.comments.values()]).toHaveLength(1);
+    const comment = [...w.gh.comments.values()][0]!;
+    expect(comment.startsWith(PR_COMMENT_MARKER)).toBe(true);
+    expect(comment).toContain("Added **1** tests");
+    expect(ai.calls.map((c) => c.role)).toEqual(["test_writer", "test_writer", "pr_reviewer", "reporter"]);
+    expect(ai.calls[2]?.writablePaths).toEqual([]);
+
+    // The PR's head is now Saboteur's own commit; with no new commits from the author it is skipped.
+    w.gh.open = [{ ...pr, headSha: await w.sh("git rev-parse feature", w.remote) }];
+    const second = await w.newRun();
+    await executeRun(w.deps, second);
+    expect((await Q.listTargets(w.deps.db, second)).map((t) => t.kind)).toEqual(["main"]);
+    expect(w.gh.comments.size).toBe(1);
+  });
+
+  it("resumes after a crash: finished work replays, nothing is pushed or opened twice", async () => {
+    const ai = new FixtureAi([WRITER, REPORTER]);
+    const w = (world = await makeWorld(ai));
+    const runId = await w.newRun();
+    w.env.releaseThrowsOnce = true; // the worker dies right after main's steps are journaled
+    await expect(executeRun(w.deps, runId)).rejects.toThrow("worker killed");
+    expect((await Q.getRun(w.deps.db, runId))?.status).toBe("working");
+    const callsBefore = ai.calls.length;
+
+    expect(await executeRun({ ...w.deps, signals: new RunSignals() }, runId)).toBe("complete");
+    expect(ai.calls.slice(callsBefore).map((c) => c.role)).toEqual(["reporter"]);
+    expect(w.gh.pulls).toHaveLength(1);
+    expect(await w.sh("git rev-list --count saboteur/2026-12-21", w.remote)).toBe("2"); // the seed + one commit
+    const types = await events(w, runId);
+    expect(types).toContain("worker.resumed");
+    expect(types.filter((t) => t === "run.started")).toHaveLength(1);
+    expect((await Q.getRun(w.deps.db, runId))?.status).toBe("complete");
+  });
+
+  it("starts a new epoch when a target's work fails, and carries on from the database", async () => {
+    let failures = 1;
+    const inner = new FixtureAi([WRITER, REPORTER]);
+    const ai: AiClient = {
+      run: async (r: AiRequest): Promise<AiResult> => {
+        if (r.role === "test_writer" && failures-- > 0) throw new AiInfraError("no model key configured", false);
+        return inner.run(r);
+      },
+    };
+    const w = (world = await makeWorld(ai));
+    const runId = await w.newRun();
+    expect(await executeRun(w.deps, runId)).toBe("complete");
+    const types = await events(w, runId);
+    expect(types).toContain("target.failed");
+    expect(w.gh.pulls).toHaveLength(1);
+    const [job] = await Q.listJobs(w.deps.db, (await Q.listTargets(w.deps.db, runId))[0]!.id);
+    expect([job?.status, job?.triesUsed]).toEqual(["accepted", 1]); // the failed try was not counted
+  });
+
+  it("gives up on a target that keeps failing, without failing the other work", async () => {
+    const ai: AiClient = { run: async () => Promise.reject(new AiInfraError("no key", false)) };
+    const w = (world = await makeWorld(ai));
+    const runId = await w.newRun();
+    expect(await executeRun(w.deps, runId)).toBe("failed");
+    const [target] = await Q.listTargets(w.deps.db, runId);
+    expect(target?.status).toBe("skipped");
+    expect(target?.skipReason).toContain("error:");
+    expect((await events(w, runId)).filter((t) => t === "target.failed")).toHaveLength(3);
+    expect((await Q.getRepository(w.deps.db, w.deps.repo.id))?.lastScannedMainSha).toBeNull();
+  });
+
+  it("ends as stopped, doing no new work, when a stop was requested", async () => {
+    const ai = new FixtureAi([REPORTER]);
+    const w = (world = await makeWorld(ai));
+    const runId = await w.newRun();
+    await Q.updateRun(w.deps.db, runId, { stopRequested: true });
+    expect(await executeRun(w.deps, runId)).toBe("stopped");
+    expect(ai.calls.map((c) => c.role)).toEqual(["reporter"]);
+    expect((await Q.listTargets(w.deps.db, runId))[0]?.skipReason).toContain("not reached");
+  });
+
+  it("goes to wrap-up and ends partial when the time limit is near", async () => {
+    const ai = new FixtureAi([REPORTER]);
+    const w = (world = await makeWorld(ai));
+    const runId = await w.newRun();
+    // 9h45m into a 10h limit: inside the 30-minute wrap-up window.
+    w.deps.now = () => new Date(Date.now() + 0);
+    await Q.updateRun(w.deps.db, runId, { startedAt: new Date(Date.now() - (9 * 60 + 45) * 60_000), deadlineAt: new Date(Date.now() + 15 * 60_000) });
+    expect(await executeRun(w.deps, runId)).toBe("partial");
+    expect(ai.calls.map((c) => c.role)).toEqual(["reporter"]);
+  });
+});
+
+describe("phases", () => {
+  it("takes over a step a dead worker left started, instead of waiting out its lease", async () => {
+    const w = (world = await makeWorld(new FixtureAi([])));
+    const { journal } = w.deps;
+    const taskId = "run-x";
+    const step = (ran: string[]) => ({
+      stepId: "work",
+      stepKind: "activity" as const,
+      input: { n: 1 },
+      handler: async () => {
+        ran.push("ran");
+        return { result: { ok: true } };
+      },
+    });
+    // What the journal holds after a kill in the middle of the step.
+    const key = omegaDurableTaskStepIdempotencyKey({ taskId, epochId: "phase#1", stepId: "work" });
+    await journal.save({ taskId, epochId: "phase#1", stepId: "work", idempotencyKey: key, stepKind: "activity", status: "started", input: { n: 1 }, metadata: { sequence: 1 } });
+    expect(await phaseState(journal, taskId, "phase")).toEqual({ attempt: 1, takeOver: ["work"] });
+
+    const ran: string[] = [];
+    const first = await runPhase(w.deps, taskId, "phase", [step(ran)]);
+    expect(first.receipt.status).toBe("succeeded");
+    expect(ran).toEqual(["ran"]);
+    // Running it again replays: the handler is not called a second time.
+    const again = await runPhase(w.deps, taskId, "phase", [step(ran)]);
+    expect(again.receipt.steps[0]?.replayed).toBe(true);
+    expect(ran).toEqual(["ran"]);
+  });
+
+  it("moves to a new attempt after a failure", async () => {
+    const w = (world = await makeWorld(new FixtureAi([])));
+    const bad = { stepId: "work", stepKind: "activity" as const, handler: async (): Promise<{ result: null }> => Promise.reject(new Error("boom")) };
+    const a = await runPhase(w.deps, "t", "p", [bad]);
+    expect([a.attempt, a.receipt.status]).toEqual([1, "failed"]);
+    expect((await phaseState(w.deps.journal, "t", "p")).attempt).toBe(2);
+    const b = await runPhase(w.deps, "t", "p", [{ ...bad, handler: async () => ({ result: null }) }]);
+    expect([b.attempt, b.receipt.status]).toEqual([2, "succeeded"]);
+  });
+});
+

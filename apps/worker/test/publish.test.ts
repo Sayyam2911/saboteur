@@ -14,6 +14,9 @@ class FakeGitHub implements GitHub {
   pulls: { number: number; url: string; head: string; title: string }[] = [];
   comments = new Map<number, string>();
   private next = 100;
+  async getBranchSha() {
+    return "main-sha";
+  }
   async listOpenPulls(): Promise<PullInfo[]> {
     return [];
   }

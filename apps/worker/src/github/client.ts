@@ -13,6 +13,8 @@ export interface PullInfo {
 }
 
 export interface GitHub {
+  /** Current head commit of a branch of the monitored repository. */
+  getBranchSha(branch: string): Promise<string>;
   listOpenPulls(): Promise<PullInfo[]>;
   findOpenPull(headBranch: string): Promise<{ number: number; url: string } | null>;
   createPull(input: { title: string; head: string; base: string; body: string }): Promise<{ number: number; url: string }>;
@@ -83,6 +85,11 @@ export class GitHubRest implements GitHub {
 
   private repoPath(): string {
     return `/repos/${this.o.owner}/${this.o.repo}`;
+  }
+
+  async getBranchSha(branch: string): Promise<string> {
+    const res = await this.request("GET", `${this.repoPath()}/commits/${encodeURIComponent(branch)}`);
+    return ((await res.json()) as { sha: string }).sha;
   }
 
   async listOpenPulls(): Promise<PullInfo[]> {

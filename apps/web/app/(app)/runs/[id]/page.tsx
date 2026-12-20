@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import * as Q from "@saboteur/db";
@@ -9,6 +10,8 @@ import { buildReportView } from "@/lib/report-view.ts";
 import { nextShiftLabel } from "@/lib/schedule.ts";
 import { requireRepo } from "@/lib/session.ts";
 import { nightShift } from "@/lib/shift.ts";
+
+export const metadata: Metadata = { title: "Night report" };
 
 // One run's report. The main PR description and PR comments link here (REPORT_BASE_URL/runs/<id>).
 

@@ -1,7 +1,10 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { City } from "@/components/City.tsx";
 import { Logo } from "@/components/Logo.tsx";
 import { landingCity } from "@/lib/city.ts";
+
+export const metadata: Metadata = { title: "Not found" };
 
 // A page that doesn't exist: a quiet night street with one tower missing.
 

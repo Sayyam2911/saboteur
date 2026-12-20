@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import * as Q from "@saboteur/db";
 import { resolveSettings, type Report as ReportData } from "@saboteur/shared";
@@ -11,6 +12,8 @@ import { buildReportView } from "@/lib/report-view.ts";
 import { nextShiftLabel } from "@/lib/schedule.ts";
 import { requireRepo } from "@/lib/session.ts";
 import { nightShift } from "@/lib/shift.ts";
+
+export const metadata: Metadata = { title: "Dashboard" };
 
 // Home (docs/07 7.2): the live view while a run is going, otherwise the latest report.
 

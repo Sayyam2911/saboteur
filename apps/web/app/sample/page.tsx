@@ -6,7 +6,7 @@ import { buildReportView } from "@/lib/report-view.ts";
 import { SAMPLE_REPORT } from "@/lib/sample-report.ts";
 import { nightShift } from "@/lib/shift.ts";
 
-export const metadata: Metadata = { title: "Saboteur: a sample morning report" };
+export const metadata: Metadata = { title: "A sample morning report" };
 
 export default async function SampleReport() {
   const night = await nightShift();

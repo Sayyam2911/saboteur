@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import * as Q from "@saboteur/db";
 import { AppHeader } from "@/components/AppHeader.tsx";
 import { Skyline } from "@/components/Skyline.tsx";
@@ -6,6 +7,8 @@ import { listPublicRepos, type RepoChoice } from "@/lib/github.ts";
 import { seededServices } from "@/lib/skyline.ts";
 import { requireUser } from "@/lib/session.ts";
 import { chooseRepoAction } from "../../actions.ts";
+
+export const metadata: Metadata = { title: "Choose a repository" };
 
 // Choose repository (docs/07 7.2): the user's public repositories; pick one to monitor.
 

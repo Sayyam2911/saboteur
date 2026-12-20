@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import * as Q from "@saboteur/db";
 import { resolveSettings } from "@saboteur/shared";
@@ -6,6 +7,8 @@ import { Skyline } from "@/components/Skyline.tsx";
 import { db } from "@/lib/db.ts";
 import { dayStamp, duration } from "@/lib/format.ts";
 import { requireRepo } from "@/lib/session.ts";
+
+export const metadata: Metadata = { title: "Past nights" };
 
 const STATUS: Record<string, { text: string; color: string }> = {
   queued: { text: "waiting to start", color: "var(--muted-day)" },

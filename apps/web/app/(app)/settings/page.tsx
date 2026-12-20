@@ -1,8 +1,11 @@
+import type { Metadata } from "next";
 import { resolveSettings } from "@saboteur/shared";
 import { AppHeader } from "@/components/AppHeader.tsx";
 import { SettingsForm } from "@/components/SettingsForm.tsx";
 import { settingsToForm } from "@/lib/settings-form.ts";
 import { requireRepo } from "@/lib/session.ts";
+
+export const metadata: Metadata = { title: "House settings" };
 
 export default async function Settings() {
   const { repo } = await requireRepo();

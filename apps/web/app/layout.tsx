@@ -6,8 +6,13 @@ import "@fontsource/caveat/700.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Saboteur: every night, we plant bugs",
+  title: { default: "Saboteur: every night, we plant bugs", template: "%s · Saboteur" },
   description: "Saboteur plants small bugs in your code while you sleep. Every one your tests miss gets a new test that catches it.",
+  openGraph: {
+    title: "Saboteur: every night, we plant bugs",
+    description: "Small bugs planted in your code while you sleep. Every one your tests miss gets a new test that catches it.",
+    type: "website",
+  },
 };
 
 export const viewport: Viewport = { themeColor: "#04060D" };

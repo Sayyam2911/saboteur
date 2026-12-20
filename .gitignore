@@ -9,3 +9,6 @@ coverage/
 .work/
 runs/*
 !runs/.gitkeep
+
+# Written by `next dev` (Next.js 16 agent notes)
+apps/web/AGENTS.md

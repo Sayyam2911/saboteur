@@ -33,6 +33,17 @@ export function sortChoices(repos: RepoChoice[]): RepoChoice[] {
   return [...repos].sort((a, b) => ts(a) - ts(b) || (b.pushedAt ?? "").localeCompare(a.pushedAt ?? ""));
 }
 
+/** A sentence for the picker page. GitHub allows 60 unauthenticated listings an hour per address. */
+export function githubErrorMessage(res: Response): string {
+  const reset = Number(res.headers.get("x-ratelimit-reset"));
+  if ((res.status === 403 || res.status === 429) && res.headers.get("x-ratelimit-remaining") === "0" && reset > 0) {
+    const at = new Date(reset * 1000).toISOString().slice(11, 16);
+    return `GitHub answered ${res.status}: its hourly limit for listing repositories is used up. Try again after ${at} UTC.`;
+  }
+  if (res.status === 404) return "GitHub answered 404: that account was not found.";
+  return `GitHub answered ${res.status} when listing repositories`;
+}
+
 export async function listPublicRepos(
   login: string,
   fetchImpl: Fetch = fetch,
@@ -44,7 +55,7 @@ export async function listPublicRepos(
       `${apiUrl}/users/${encodeURIComponent(login)}/repos?type=owner&sort=pushed&per_page=100&page=${page}`,
       { headers: { accept: "application/vnd.github+json", "user-agent": "saboteur" }, cache: "no-store" },
     );
-    if (!res.ok) throw new Error(`GitHub answered ${res.status} when listing repositories`);
+    if (!res.ok) throw new Error(githubErrorMessage(res));
     const rows = (await res.json()) as GitHubRepo[];
     for (const r of rows) {
       if (r.private || r.archived) continue;

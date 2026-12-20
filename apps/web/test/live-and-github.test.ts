@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { listPublicRepos, sortChoices } from "../lib/github.ts";
+import { githubErrorMessage, listPublicRepos, sortChoices } from "../lib/github.ts";
 import { describeEvent, judgeChecklist, workerUp } from "../lib/live-view.ts";
 
 describe("live view", () => {
@@ -63,6 +63,12 @@ describe("repository picker", () => {
 
   it("reports a GitHub error instead of an empty list", async () => {
     await expect(listPublicRepos("x", async () => new Response("", { status: 403 }))).rejects.toThrow("403");
+  });
+
+  it("says when GitHub's hourly limit is used up, and until when", () => {
+    const res = new Response("", { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(Date.parse("2026-12-20T21:45:00Z") / 1000) } });
+    expect(githubErrorMessage(res)).toContain("hourly limit");
+    expect(githubErrorMessage(res)).toContain("21:45 UTC");
   });
 
   it("sorts newer pushes first within a language group", () => {

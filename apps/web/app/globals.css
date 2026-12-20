@@ -347,7 +347,23 @@ button { font-family: inherit; }
 .nox-peek { animation: noxpeek 3s ease-in-out infinite; z-index: 0; opacity: .95; }
 @media (max-width: 900px) { .nox-hide-sm { display: none !important; } }
 @media (prefers-reduced-motion: reduce) { .nox-peek { animation: none; } }
-.hero-nox { position: absolute; z-index: 1; left: 79%; top: 47%; }
+.hero-nox, .hero-fly { position: absolute; z-index: 1; left: 79%; top: 47%; }
+/* Nox's entrance: from the far left, a swooping arc over the city, landing at his spot. */
+.hero-fly { opacity: 0; animation: noxfly 3.4s cubic-bezier(.45,.05,.35,1) 500ms both; }
+.hero-nox { animation: noxland 3.4s linear 500ms both; }
+@keyframes noxfly {
+  0% { opacity: 0; transform: translate(-82vw, 12vh) scale(.55) rotate(-8deg); }
+  8% { opacity: 1; }
+  35% { transform: translate(-58vw, -2vh) scale(.75) rotate(6deg); }
+  65% { transform: translate(-26vw, 8vh) scale(.9) rotate(-6deg); }
+  88% { opacity: 1; transform: translate(0, -10px) scale(1) rotate(2deg); }
+  100% { opacity: 0; transform: translate(0, 0) scale(1) rotate(0deg); }
+}
+@keyframes noxland { 0%, 86% { opacity: 0; transform: translateY(-10px); } 100% { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .hero-fly { display: none; }
+  .hero-nox { animation: none; }
+}
 .first-night > header { min-height: 100vh; }
 .caught-toast-slot { position: fixed; left: 24px; bottom: 24px; z-index: 20; }
 .caught-toast { display: flex; align-items: center; gap: 12px; padding: 8px 22px 8px 10px; border-radius: 999px; background: #0a1020; border: 1px solid #2b3866; box-shadow: 0 20px 50px rgba(0,0,0,.45); font-size: 15px; color: var(--text-night); }

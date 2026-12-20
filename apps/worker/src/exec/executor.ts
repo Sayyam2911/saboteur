@@ -79,7 +79,11 @@ export class LocalExecutor implements Executor {
 
 /** Map a host path under `hostRoot` to the same place under `containerRoot` (POSIX separators). */
 export function mapToContainer(hostRoot: string, containerRoot: string, path: string): string {
-  const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+  const norm = (p: string) => {
+    let s = p.replaceAll("\\", "/");
+    while (s.endsWith("/")) s = s.slice(0, -1);
+    return s;
+  };
   const host = norm(hostRoot);
   const p = norm(path);
   if (p === host) return containerRoot;

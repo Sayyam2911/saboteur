@@ -1,7 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 import * as Q from "@saboteur/db";
-import type { Category, RepoSettings } from "@saboteur/shared";
+import { byCodeUnit, type Category, type RepoSettings } from "@saboteur/shared";
 import { shQuote } from "../exec/executor.ts";
 import { inRanges, mutatePatterns } from "../git/git.ts";
 import { planJobs } from "../mutants/plan.ts";
@@ -19,7 +19,7 @@ export async function listCategoryFiles(ctx: TargetContext, pattern: string): Pr
     .split("\0")
     .filter(Boolean)
     .filter((f) => !TEST_FILE.test(f) && !SKIP_FILE.test(f) && posix.matchesGlob(f, pattern))
-    .sort();
+    .sort(byCodeUnit);
 }
 
 /** Which test runner the project uses, for StrykerJS. */

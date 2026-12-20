@@ -1,5 +1,6 @@
 import { builtinModules } from "node:module";
 import ts from "typescript";
+import { byCodeUnit } from "@saboteur/shared";
 import { extractTests, similarity, type ExtractedTest } from "./test-source.ts";
 
 export interface CheckFailure {
@@ -92,7 +93,7 @@ export function checkImports(
   projectDependencies: ReadonlySet<string>,
 ): CheckFailure | null {
   const sf = sourceFileOf(fileName, source);
-  const allowedList = [...projectDependencies].sort().join(", ");
+  const allowedList = [...projectDependencies].sort(byCodeUnit).join(", ");
   for (const { specifier } of collectImports(sf)) {
     if (specifier === "<computed>") {
       return { reason: "forbidden_import", detail: "Imports must be plain string literals, not computed paths." };

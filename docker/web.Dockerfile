@@ -5,7 +5,8 @@ COPY package.json package-lock.json tsconfig.json ./
 COPY packages/db/package.json packages/db/
 COPY packages/shared/package.json packages/shared/
 COPY apps/web/package.json apps/web/
-RUN npm ci --workspace @saboteur/web --include-workspace-root=false
+# No dependency needs an install script (checked in package-lock.json), so none are run.
+RUN npm ci --ignore-scripts --workspace @saboteur/web --include-workspace-root=false
 COPY packages packages
 COPY apps/web apps/web
 ENV NEXT_TELEMETRY_DISABLED=1

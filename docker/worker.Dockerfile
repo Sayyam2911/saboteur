@@ -17,10 +17,14 @@ COPY package.json package-lock.json tsconfig.json ./
 COPY packages/db/package.json packages/db/
 COPY packages/shared/package.json packages/shared/
 COPY apps/worker/package.json apps/worker/
-RUN npm ci --omit=dev --workspace @saboteur/worker --include-workspace-root=false
+# No dependency needs an install script (checked in package-lock.json), so none are run.
+RUN npm ci --ignore-scripts --omit=dev --workspace @saboteur/worker --include-workspace-root=false
 
 COPY packages packages
 COPY apps/worker apps/worker
 
 ENV NODE_ENV=production
+# Unprivileged "node" user (uid 1000). It reaches the Docker socket through the socket's group
+# (DOCKER_GID in docker-compose.yml) and owns /var/lib/saboteur on the host (see the compose file).
+USER node
 CMD ["node", "apps/worker/src/main.ts"]

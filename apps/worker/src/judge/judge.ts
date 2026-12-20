@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import ts from "typescript";
-import { JUDGE_STABILITY_RUNS, type JudgeReason } from "@saboteur/shared";
+import { JUDGE_STABILITY_RUNS, byCodeUnit, type JudgeReason } from "@saboteur/shared";
 import { shQuote, trimOutput, type Executor } from "../exec/executor.ts";
 import { PlantError, withPlantedMutant, type PlantSpec } from "../mutants/plant.ts";
 import { checkDuplicate, checkImports, checkReadsSource, checkSyntax, checkToStringOnImports, testsOf, type CheckFailure } from "./static.ts";
@@ -62,7 +62,7 @@ export async function snapshotTree(root: string, executor: Executor): Promise<Tr
   for (const rel of res.stdout.split("\0").filter(Boolean)) {
     try {
       const data = await readFile(join(root, rel));
-      snapshot.set(rel, createHash("sha1").update(data).digest("hex"));
+      snapshot.set(rel, createHash("sha256").update(data).digest("hex"));
     } catch {
       snapshot.set(rel, "deleted");
     }
@@ -74,7 +74,7 @@ export function changedPaths(before: TreeSnapshot, after: TreeSnapshot): string[
   const changed = new Set<string>();
   for (const [p, h] of after) if (before.get(p) !== h) changed.add(p);
   for (const p of before.keys()) if (!after.has(p)) changed.add(p);
-  return [...changed].sort();
+  return [...changed].sort(byCodeUnit);
 }
 
 export async function loadDependencies(root: string): Promise<Set<string>> {

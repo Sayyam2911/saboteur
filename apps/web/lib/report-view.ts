@@ -114,7 +114,7 @@ function reasonText(code: string): string {
 
 /** The night's phases, from the timeline: plant, hunt on main, pull requests, wrap up. */
 export function nightPhases(r: Report): { phases: Phase[]; resumes: Marker[] } {
-  const start = r.startedAt ? Date.parse(r.startedAt) : NaN;
+  const start = r.startedAt ? Date.parse(r.startedAt) : Number.NaN;
   const end = r.endedAt ? Date.parse(r.endedAt) : Date.parse(r.timeline.at(-1)?.at ?? "");
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return { phases: [], resumes: [] };
   const span = end - start;

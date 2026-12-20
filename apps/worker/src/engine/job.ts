@@ -1,7 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import { join, posix } from "node:path";
 import * as Q from "@saboteur/db";
-import { MAX_TRIES, type JobStatus, type JsonValue } from "@saboteur/shared";
+import { MAX_TRIES, byCodeUnit, type JobStatus, type JsonValue } from "@saboteur/shared";
 import { AiInfraError, AiOutputError, type AiResult } from "../ai/client.ts";
 import {
   INSTRUCTIONS,
@@ -255,7 +255,7 @@ async function runTry(
         ? { path: service.testFilePath, content: clip(existingTestFile, 30_000) }
         : undefined,
     imports: await readDirectImports(ctx, service.path, source),
-    allowedImports: [...ctx.dependencies].sort(),
+    allowedImports: [...ctx.dependencies].sort(byCodeUnit),
     testCommand: ctx.testCommand,
     workbenchPath: wb,
     workbenchContent: previousWorkbench,

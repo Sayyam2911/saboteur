@@ -3,6 +3,8 @@
 # so `docker compose kill worker` (the kill test) loses nothing that was saved.
 #
 #   cp .env.example .env    # fill in the values
+#   sudo install -d -o 1000 -g 1000 /var/lib/saboteur/work /var/lib/saboteur/runs
+#   export DOCKER_GID=$(getent group docker | cut -d: -f3)
 #   docker build -t saboteur-runner docker/runner
 #   docker compose up -d --build
 
@@ -23,6 +25,9 @@ services:
       args:
         TIRION_INSTALL: ${TIRION_INSTALL:-}
     env_file: .env
+    # The worker runs as the unprivileged node user; this group lets it use the Docker socket.
+    group_add:
+      - "${DOCKER_GID:-999}"
     environment:
       RUN_ENV: docker
       RUNNER_IMAGE: saboteur-runner

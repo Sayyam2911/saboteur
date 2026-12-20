@@ -409,7 +409,7 @@ describe("commands", () => {
   it("retries a push that failed, from the patch kept in the database", async () => {
     const w = (world = await makeWorld(new FixtureAi([WRITER, REPORTER])));
     // A remote that refuses every push, like a GitHub outage.
-    await writeFile(join(w.remote, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n");
+    await writeFile(join(w.remote, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     const runId = await w.newRun();
     await executeRun(w.deps, runId);
     const [target] = await Q.listTargets(w.deps.db, runId);

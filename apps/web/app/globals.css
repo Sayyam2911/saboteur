@@ -347,22 +347,17 @@ button { font-family: inherit; }
 .nox-peek { animation: noxpeek 3s ease-in-out infinite; z-index: 0; opacity: .95; }
 @media (max-width: 900px) { .nox-hide-sm { display: none !important; } }
 @media (prefers-reduced-motion: reduce) { .nox-peek { animation: none; } }
-.hero-nox, .hero-fly { position: absolute; z-index: 1; left: 79%; top: 47%; }
-/* Nox's entrance: from the far left, a swooping arc over the city, landing at his spot. */
-.hero-fly { opacity: 0; animation: noxfly 3.4s cubic-bezier(.45,.05,.35,1) 500ms both; }
-.hero-nox { animation: noxland 3.4s linear 500ms both; }
-@keyframes noxfly {
-  0% { opacity: 0; transform: translate(-82vw, 12vh) scale(.55) rotate(-8deg); }
-  8% { opacity: 1; }
-  35% { transform: translate(-58vw, -2vh) scale(.75) rotate(6deg); }
-  65% { transform: translate(-26vw, 8vh) scale(.9) rotate(-6deg); }
-  88% { opacity: 1; transform: translate(0, -10px) scale(1) rotate(2deg); }
-  100% { opacity: 0; transform: translate(0, 0) scale(1) rotate(0deg); }
-}
-@keyframes noxland { 0%, 86% { opacity: 0; transform: translateY(-10px); } 100% { opacity: 1; transform: translateY(0); } }
+.hero-nox { position: absolute; z-index: 1; left: 79%; top: 47%; }
+/* Without script the resting Nox fades in by itself; NoxFlight takes over when it runs. */
+.hero-nox { opacity: 0; animation: noxshow .6s ease 4.4s forwards; }
+@keyframes noxshow { to { opacity: 1; } }
+.nox-trail { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; }
+.nox-flier { position: absolute; left: 0; top: 0; z-index: 1; width: 170px; height: 170px; opacity: 0; pointer-events: none; transform-origin: 50% 55%; will-change: transform; }
+.nox-flier .nx-flapL, .nox-flier .nx-flapR, .nox-flier .nx-bob { animation: none !important; }
+@media (max-width: 900px) { .nox-trail, .nox-flier { display: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .hero-fly { display: none; }
-  .hero-nox { animation: none; }
+  .hero-nox { opacity: 1; animation: none; }
+  .nox-trail, .nox-flier { display: none; }
 }
 .first-night > header { min-height: 100vh; }
 .caught-toast-slot { position: fixed; left: 24px; bottom: 24px; z-index: 20; }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { auth } from "@/auth.ts";
 import { City } from "@/components/City.tsx";
+import { NoxFlight } from "@/components/NoxFlight.tsx";
 import { Nox } from "@/components/Nox.tsx";
 import { signInProblem } from "@/lib/sign-in.ts";
 import { Logo } from "@/components/Logo.tsx";
@@ -52,8 +53,8 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
     <main id="content" tabIndex={-1} style={{ background: "#04060D", minHeight: "100vh", overflow: "hidden" }}>
       <section className="hero">
         <City towers={towers} size={40} plate={760} variant="night" tilt style={{ left: "58%", top: "66%" }} />
-        {/* The opening: Nox flies in across the city, then settles on watch at his corner. */}
-        <Nox mood="hunting" size={170} className="nox-hide-sm hero-fly" />
+        {/* The opening: Nox flies in over the city, then settles on watch at his corner. */}
+        <NoxFlight />
         <Nox mood="watching" size={170} labelled className="nox-hide-sm hero-nox" />
 
         <div className="wrap nav">

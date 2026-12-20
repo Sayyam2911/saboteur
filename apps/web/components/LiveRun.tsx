@@ -19,9 +19,19 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
 
   useEffect(() => {
     let stop = false;
+    let busy = false;
     const tick = async () => {
+      // A slow answer must not pile requests up behind it.
+      if (busy) return;
+      busy = true;
       try {
         const res = await fetch("/api/live", { cache: "no-store" });
+        if (stop) return;
+        if (res.status === 401 || res.status === 404) {
+          // Signed out or repository gone: let the server page decide where to go.
+          router.refresh();
+          return;
+        }
         if (res.ok) {
           const next = (await res.json()) as LiveSnapshot;
           if (stop) return;
@@ -33,6 +43,8 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
         }
       } catch {
         // The next tick tries again.
+      } finally {
+        busy = false;
       }
     };
     // Only poll while the tab is visible; catch up at once when it comes back (a phone left on

@@ -76,7 +76,7 @@ function httpUrl(env: Env, key: string): string | null {
 
 /** Everything comes from environment variables, never from images (docs/02 "Deployment"). */
 export function loadConfig(env: Env = process.env, cwd = process.cwd()): WorkerConfig {
-  const databaseUrl = env.DATABASE_URL;
+  const databaseUrl = opt(env, "DATABASE_URL");
   if (!databaseUrl) throw new Error("DATABASE_URL is not set");
   const aiMode = oneOf(env, "AI_MODE", ["tirion", "offline"] as const, "tirion");
   const fixturesDir = opt(env, "OFFLINE_FIXTURES_DIR");

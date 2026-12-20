@@ -48,11 +48,19 @@ describe("dashboard reads", () => {
 
   it("lists runs newest first and finds the latest one with a report", async () => {
     const r = await repo();
-    const old = await q.createRun(db, { repositoryId: r.id, trigger: "nightly", status: "complete", report: { runId: "x" } });
+    const old = await q.createRun(db, {
+      repositoryId: r.id,
+      trigger: "nightly",
+      status: "complete",
+      report: { runId: "x", headline: { before: 50, after: 75 }, services: [{ path: "a", mutantsTotal: 4, caughtBefore: 2, caughtAfter: 3 }] },
+    });
     const failed = await q.createRun(db, { repositoryId: r.id, trigger: "manual", status: "failed" });
     const runs = await q.listRuns(db, r.id);
     expect(runs.map((x) => x.id)).toEqual([failed.id, old.id]);
     expect(runs.map((x) => x.hasReport)).toEqual([false, true]);
+    expect(runs[1]?.headline).toEqual({ before: 50, after: 75 });
+    expect(runs[1]?.skyline).toEqual([{ total: 4, before: 2, after: 3 }]);
+    expect(runs[0]?.skyline).toBeNull();
     expect((await q.latestReportedRun(db, r.id))?.id).toBe(old.id);
     expect(await q.activeRun(db, r.id)).toBeNull();
     const live = await q.createRun(db, { repositoryId: r.id, trigger: "manual", status: "working" });

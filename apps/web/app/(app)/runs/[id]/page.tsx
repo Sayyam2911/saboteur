@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import * as Q from "@saboteur/db";
 import { resolveSettings, type Report as ReportData } from "@saboteur/shared";
+import { AppHeader } from "@/components/AppHeader.tsx";
 import { Report } from "@/components/Report.tsx";
 import { db } from "@/lib/db.ts";
 import { buildReportView } from "@/lib/report-view.ts";
@@ -20,16 +21,20 @@ export default async function RunReport({ params }: { params: Promise<{ id: stri
   if (!run || run.repositoryId !== repo.id) notFound();
   const settings = resolveSettings(repo.settings);
   if (!run.report) {
+    const ended = ["complete", "partial", "failed", "stopped"].includes(run.status);
     return (
-      <main className="wrap" style={{ paddingBottom: 160 }}>
-        <h1 className="page-title">No report for this night.</h1>
-        <p className="lede">
-          {["complete", "partial", "failed", "stopped"].includes(run.status) ? "The run ended before its report was written." : "This run is still going."}{" "}
-          <Link href="/dashboard">Go to the live view</Link>.
-        </p>
-      </main>
+      <AppHeader title="No report for this night." lede={ended ? "The run ended before its report was written." : "This run is still going."}>
+        <Link href={ended ? "/runs" : "/dashboard"} className="btn btn-ghost-night">
+          {ended ? "Back to past nights" : "Watch it live"}
+        </Link>
+      </AppHeader>
     );
   }
   const report = run.report as unknown as ReportData;
-  return <Report view={buildReportView(report, settings.timezone)} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} />;
+  return (
+    <>
+      <AppHeader day />
+      <Report view={buildReportView(report, settings.timezone)} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} />
+    </>
+  );
 }

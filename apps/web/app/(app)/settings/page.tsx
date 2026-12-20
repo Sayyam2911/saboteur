@@ -1,4 +1,5 @@
 import { resolveSettings } from "@saboteur/shared";
+import { AppHeader } from "@/components/AppHeader.tsx";
 import { SettingsForm } from "@/components/SettingsForm.tsx";
 import { settingsToForm } from "@/lib/settings-form.ts";
 import { requireRepo } from "@/lib/session.ts";
@@ -6,12 +7,11 @@ import { requireRepo } from "@/lib/session.ts";
 export default async function Settings() {
   const { repo } = await requireRepo();
   return (
-    <main className="wrap" style={{ paddingBottom: 160 }}>
-      <h1 className="page-title">House settings.</h1>
-      <p className="lede">
-        For {repo.owner}/{repo.name}. Saboteur fills in what it can detect; change only what it gets wrong.
-      </p>
-      <SettingsForm values={settingsToForm(resolveSettings(repo.settings))} />
-    </main>
+    <>
+      <AppHeader eyebrow={`${repo.owner}/${repo.name}`.toUpperCase()} title="House settings." lede="Saboteur fills in what it can detect. Change only what it gets wrong." note="the defaults are good for most repos" />
+      <main className="wrap" style={{ paddingTop: 60, paddingBottom: 160 }}>
+        <SettingsForm values={settingsToForm(resolveSettings(repo.settings))} />
+      </main>
+    </>
   );
 }

@@ -500,7 +500,25 @@ export async function updateRepositorySettings(db: Db, id: string, settings: Par
   await db.update(s.repositories).set({ settings }).where(eq(s.repositories.id, id));
 }
 
-/** Past runs, newest first, without the report body. */
+/**
+ * Past runs, newest first. Only the report's headline and per-service catch counts come along
+ * (for the skyline on each row), not the whole report body.
+ */
+export interface RunHeadline {
+  before: number | null;
+  after: number | null;
+  testsAddedMain: number;
+  testsAddedPrs: number;
+  realBugs: number;
+  prsStrengthened: number;
+}
+
+export interface SkylineService {
+  total: number;
+  before: number;
+  after: number;
+}
+
 export async function listRuns(db: Db, repositoryId: string, limit = 50) {
   return db
     .select({
@@ -511,6 +529,11 @@ export async function listRuns(db: Db, repositoryId: string, limit = 50) {
       endedAt: s.runs.endedAt,
       createdAt: s.runs.createdAt,
       hasReport: sql<boolean>`${s.runs.report} is not null`,
+      headline: sql<RunHeadline | null>`${s.runs.report} -> 'headline'`,
+      skyline: sql<SkylineService[] | null>`(
+        select jsonb_agg(jsonb_build_object('total', x->'mutantsTotal', 'before', x->'caughtBefore', 'after', x->'caughtAfter'))
+        from jsonb_array_elements(${s.runs.report} -> 'services') x
+      )`,
     })
     .from(s.runs)
     .where(eq(s.runs.repositoryId, repositoryId))

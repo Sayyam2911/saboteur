@@ -1,5 +1,6 @@
 import * as Q from "@saboteur/db";
 import { resolveSettings, type Report as ReportData } from "@saboteur/shared";
+import { AppHeader } from "@/components/AppHeader.tsx";
 import { CommandButton } from "@/components/CommandButton.tsx";
 import { LiveRun } from "@/components/LiveRun.tsx";
 import { Report } from "@/components/Report.tsx";
@@ -15,13 +16,20 @@ export default async function Dashboard() {
   const { repo } = await requireRepo();
   const settings = resolveSettings(repo.settings);
   const snapshot = await liveSnapshot(repo.id);
-  if (snapshot.run) return <LiveRun initial={snapshot} timeZone={settings.timezone} />;
+  if (snapshot.run)
+    return (
+      <>
+        <AppHeader />
+        <LiveRun initial={snapshot} timeZone={settings.timezone} />
+      </>
+    );
 
   const last = await Q.latestReportedRun(db(), repo.id);
   if (last?.report) {
     const report = last.report as unknown as ReportData;
     return (
       <>
+        <AppHeader day />
         <div className="wrap row" style={{ justifyContent: "flex-end" }}>
           <CommandButton type="run_now" label="Run now" className="btn btn-sm btn-ink" />
         </div>
@@ -31,21 +39,22 @@ export default async function Dashboard() {
   }
 
   return (
-    <main className="wrap" style={{ paddingBottom: 160 }}>
-      <h1 className="page-title">
-        The first night
-        <br />
-        <span style={{ color: "#5B6178" }}>hasn&apos;t happened yet.</span>
-      </h1>
-      <p className="lede">
-        Saboteur starts on {repo.owner}/{repo.name} at {settings.nightlyStart} ({settings.timezone}). The first run scans all of main, so it takes the longest. You can also start one now.
-      </p>
-      <div className="row" style={{ marginTop: 36 }}>
-        <CommandButton type="run_now" label="Run now" className="btn btn-orange" />
-        <span className="mono" style={{ fontSize: 14, color: "#5B6178" }}>
-          worker {snapshot.worker.up ? "is up" : "is not running"}
-        </span>
-      </div>
-    </main>
+    <AppHeader
+      eyebrow={`${repo.owner}/${repo.name}`.toUpperCase()}
+      title={
+        <>
+          The first night
+          <br />
+          <span style={{ color: "#FF9A55" }}>hasn&apos;t happened yet.</span>
+        </>
+      }
+      lede={`Saboteur starts at ${settings.nightlyStart} (${settings.timezone}). The first run scans all of main, so it takes the longest. Or start one now.`}
+      note={snapshot.worker.up ? "the worker is awake and waiting" : "the worker isn't running yet"}
+    >
+      <CommandButton type="run_now" label="Run now" className="btn btn-orange" />
+      <a href="/sample" className="btn btn-ghost-night">
+        See a sample morning
+      </a>
+    </AppHeader>
   );
 }

@@ -263,10 +263,22 @@ export function NoxFlight() {
       .then(fly)
       .catch(showRest);
 
+    // The path is measured once; if the window changes size mid-flight, he just lands at once.
+    const onResize = () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      timers.forEach(clearTimeout);
+      el.style.opacity = "0";
+      cv.getContext("2d")?.clearRect(0, 0, cv.width, cv.height);
+      showRest();
+    };
+    window.addEventListener("resize", onResize, { once: true });
+
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
       timers.forEach(clearTimeout);
+      window.removeEventListener("resize", onResize);
     };
   }, []);
 

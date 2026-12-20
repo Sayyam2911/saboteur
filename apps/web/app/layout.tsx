@@ -1,0 +1,21 @@
+import type { Metadata, Viewport } from "next";
+import { GeistMono } from "geist/font/mono";
+import { GeistSans } from "geist/font/sans";
+import "@fontsource/caveat/600.css";
+import "@fontsource/caveat/700.css";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "Saboteur: every night, we plant bugs",
+  description: "Saboteur plants small bugs in your code while you sleep. Every one your tests miss gets a new test that catches it.",
+};
+
+export const viewport: Viewport = { themeColor: "#04060D" };
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`}>
+      <body>{children}</body>
+    </html>
+  );
+}

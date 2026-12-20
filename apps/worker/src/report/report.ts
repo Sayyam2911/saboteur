@@ -9,6 +9,7 @@ export type { Attention, BugCard, PrChip, Report, ServiceTile, TestEntry } from 
 const TIMELINE_TYPES = new Set([
   "run.started",
   "scan.started",
+  "scan.done",
   "target.started",
   "target.wrapup",
   "baseline.failed",

@@ -1,11 +1,7 @@
-import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 import * as schema from "./schema.ts";
-
-/** Where the generated SQL migrations live, whoever imports this package. */
-export const migrationsFolder = fileURLToPath(new URL("../migrations", import.meta.url));
 
 export type Schema = typeof schema;
 

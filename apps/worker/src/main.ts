@@ -1,4 +1,5 @@
-import { connect, migrationsFolder, runMigrations } from "@saboteur/db";
+import { connect, runMigrations } from "@saboteur/db";
+import { migrationsFolder } from "@saboteur/db/migrations";
 import { loadConfig } from "./config.ts";
 import { listenForCommands } from "./listen.ts";
 import { buildAi, buildRunDeps } from "./wiring.ts";

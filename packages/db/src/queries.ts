@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
-import type { JsonValue } from "@saboteur/shared";
+import type { JsonValue, RepoSettings } from "@saboteur/shared";
 import type { Db } from "./client.ts";
 import * as s from "./schema.ts";
 
@@ -443,4 +443,159 @@ export async function getAiResponse(db: Db, requestHash: string) {
 
 export async function putAiResponse(db: Db, requestHash: string, role: string, response: JsonValue) {
   await db.insert(s.aiResponses).values({ requestHash, role, response }).onConflictDoNothing();
+}
+
+// ---- web app ---------------------------------------------------------------------------------
+// What the dashboard reads and writes (docs/07). The web never runs jobs: it reads the journal
+// and writes `commands`.
+
+/** Sign-in: one row per GitHub account; a new sign-in replaces the stored (encrypted) token. */
+export async function upsertUser(db: Db, values: { githubId: number; login: string; accessToken: string }) {
+  const rows = await db
+    .insert(s.users)
+    .values(values)
+    .onConflictDoUpdate({ target: s.users.githubId, set: { login: values.login, accessToken: values.accessToken } })
+    .returning();
+  return one(rows, "user");
+}
+
+export async function getUserByGithubId(db: Db, githubId: number) {
+  const [row] = await db.select().from(s.users).where(eq(s.users.githubId, githubId));
+  return row ?? null;
+}
+
+/** The user's monitored repository, if any. */
+export async function getActiveRepositoryForUser(db: Db, userId: string) {
+  const [row] = await db
+    .select()
+    .from(s.repositories)
+    .where(and(eq(s.repositories.userId, userId), eq(s.repositories.active, true)))
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Picks the one repository to monitor (one user, one repository: docs/01). Every other
+ * repository is switched off; picking one again later keeps its history and settings.
+ */
+export async function chooseRepository(
+  db: Db,
+  values: { userId: string; owner: string; name: string; defaultBranch: string },
+) {
+  return db.transaction(async (tx) => {
+    await tx.update(s.repositories).set({ active: false }).where(eq(s.repositories.active, true));
+    const rows = await tx
+      .insert(s.repositories)
+      .values({ ...values, active: true })
+      .onConflictDoUpdate({
+        target: [s.repositories.owner, s.repositories.name],
+        set: { userId: values.userId, defaultBranch: values.defaultBranch, active: true },
+      })
+      .returning();
+    return one(rows, "repository");
+  });
+}
+
+export async function updateRepositorySettings(db: Db, id: string, settings: Partial<RepoSettings>) {
+  await db.update(s.repositories).set({ settings }).where(eq(s.repositories.id, id));
+}
+
+/** Past runs, newest first, without the report body. */
+export async function listRuns(db: Db, repositoryId: string, limit = 50) {
+  return db
+    .select({
+      id: s.runs.id,
+      trigger: s.runs.trigger,
+      status: s.runs.status,
+      startedAt: s.runs.startedAt,
+      endedAt: s.runs.endedAt,
+      createdAt: s.runs.createdAt,
+      hasReport: sql<boolean>`${s.runs.report} is not null`,
+    })
+    .from(s.runs)
+    .where(eq(s.runs.repositoryId, repositoryId))
+    .orderBy(desc(s.runs.createdAt))
+    .limit(limit);
+}
+
+/** The newest run that has a report: what Home shows when nothing is running. */
+export async function latestReportedRun(db: Db, repositoryId: string) {
+  const [row] = await db
+    .select()
+    .from(s.runs)
+    .where(and(eq(s.runs.repositoryId, repositoryId), sql`${s.runs.report} is not null`))
+    .orderBy(desc(s.runs.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
+/** The run that is going now (queued counts: the worker is about to start it). */
+export async function activeRun(db: Db, repositoryId: string) {
+  return findUnfinishedRun(db, repositoryId);
+}
+
+/** The newest heartbeat of any worker. The dashboard shows the worker as down after 30 s. */
+export async function latestHeartbeat(db: Db) {
+  const [row] = await db.select().from(s.workerHeartbeats).orderBy(desc(s.workerHeartbeats.at)).limit(1);
+  return row ?? null;
+}
+
+/** The newest events of a run, newest first; `after` returns only those later than it. */
+export async function recentEvents(db: Db, runId: string, limit = 40, after?: Date) {
+  const where = after ? and(eq(s.events.runId, runId), sql`${s.events.at} > ${after}`) : eq(s.events.runId, runId);
+  return db.select().from(s.events).where(where).orderBy(desc(s.events.at), desc(s.events.createdAt)).limit(limit);
+}
+
+/**
+ * What the live view shows: the job being worked now, its service and target, its planted
+ * bug(s) and its newest try (docs/07 7.2 "Live run").
+ */
+export async function currentJob(db: Db, runId: string) {
+  const [row] = await db
+    .select({ job: s.jobs, service: s.services, target: s.targets })
+    .from(s.jobs)
+    .innerJoin(s.targets, eq(s.jobs.targetId, s.targets.id))
+    .innerJoin(s.services, eq(s.jobs.serviceId, s.services.id))
+    .where(and(eq(s.targets.runId, runId), eq(s.jobs.status, "in_progress")))
+    .orderBy(desc(s.jobs.updatedAt))
+    .limit(1);
+  if (!row) return null;
+  const mutants = await getMutantsByIds(db, row.job.mutantIds);
+  const [attempt] = await db
+    .select()
+    .from(s.attempts)
+    .where(eq(s.attempts.jobId, row.job.id))
+    .orderBy(desc(s.attempts.createdAt))
+    .limit(1);
+  return { ...row, mutants, attempt: attempt ?? null };
+}
+
+/** Job counts by status for one run, for the live view's progress line. */
+export async function jobCounts(db: Db, runId: string): Promise<Record<string, number>> {
+  const rows = await db
+    .select({ status: s.jobs.status, n: sql<number>`count(*)::int` })
+    .from(s.jobs)
+    .innerJoin(s.targets, eq(s.jobs.targetId, s.targets.id))
+    .where(eq(s.targets.runId, runId))
+    .groupBy(s.jobs.status);
+  return Object.fromEntries(rows.map((r) => [r.status, Number(r.n)]));
+}
+
+/** Commands still waiting for the worker, so a button can show "sent". */
+export async function listOpenCommands(db: Db, repositoryId: string) {
+  return db
+    .select()
+    .from(s.commands)
+    .where(and(eq(s.commands.repositoryId, repositoryId), inArray(s.commands.status, ["pending", "picked"])))
+    .orderBy(asc(s.commands.createdAt));
+}
+
+/** The newest commands, done or not, so the dashboard can show what failed. */
+export async function listRecentCommands(db: Db, repositoryId: string, limit = 10) {
+  return db
+    .select()
+    .from(s.commands)
+    .where(eq(s.commands.repositoryId, repositoryId))
+    .orderBy(desc(s.commands.createdAt))
+    .limit(limit);
 }

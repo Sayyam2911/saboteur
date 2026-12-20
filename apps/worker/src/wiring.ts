@@ -1,5 +1,5 @@
 import * as Q from "@saboteur/db";
-import type { JsonValue } from "@saboteur/shared";
+import { byCodeUnit, type JsonValue } from "@saboteur/shared";
 import { CachingAi, type ResponseStore } from "./ai/cache.ts";
 import type { AiClient } from "./ai/client.ts";
 import { FixtureAi } from "./ai/fake.ts";
@@ -28,7 +28,7 @@ export async function buildAi(db: Q.Db, config: WorkerConfig): Promise<AiClient>
   let ai: AiClient;
   if (config.aiMode === "offline") {
     const { readdir } = await import("node:fs/promises");
-    const names = (await readdir(config.fixturesDir as string)).filter((n) => n.endsWith(".json")).sort();
+    const names = (await readdir(config.fixturesDir as string)).filter((n) => n.endsWith(".json")).sort(byCodeUnit);
     ai = await FixtureAi.fromDir(config.fixturesDir as string, names);
   } else {
     ai = new TirionCli({

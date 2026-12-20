@@ -39,6 +39,23 @@ export interface GitHubRestOptions {
   fetchFn?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   maxRetries?: number;
+  /** Per-request timeout (default 60 s). */
+  timeoutMs?: number;
+}
+
+/**
+ * How long to wait before retrying: GitHub's Retry-After if given, else until the rate-limit
+ * window resets (x-ratelimit-reset, when nothing is left), else exponential backoff. Capped at
+ * 15 minutes so a bad header cannot park the run for hours.
+ */
+export function retryDelayMs(headers: Headers, attempt: number, nowMs: number): number {
+  const retryAfter = Number(headers.get("retry-after"));
+  if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.min(retryAfter * 1000, 15 * 60_000);
+  const reset = Number(headers.get("x-ratelimit-reset"));
+  if (headers.get("x-ratelimit-remaining") === "0" && Number.isFinite(reset) && reset > 0) {
+    return Math.min(Math.max(reset * 1000 - nowMs, 1000) + 1000, 15 * 60_000);
+  }
+  return Math.min(2000 * 2 ** attempt, 120_000);
 }
 
 /** GitHub's REST API with backoff on 403/429 (honouring Retry-After) and 5xx (docs/08-github.md). */
@@ -65,6 +82,8 @@ export class GitHubRest implements GitHub {
             ...(body ? { "Content-Type": "application/json" } : {}),
           },
           body: body ? JSON.stringify(body) : undefined,
+          // A connection that hangs must not stall the night: give up and retry like a 5xx.
+          signal: AbortSignal.timeout(this.o.timeoutMs ?? 60_000),
         });
       } catch (e) {
         if (attempt >= max) throw new GitHubError(`GitHub unreachable: ${(e as Error).message}`, 0);
@@ -75,8 +94,7 @@ export class GitHubRest implements GitHub {
         if (!(limited || res.status >= 500) || attempt >= max) {
           throw new GitHubError(`GitHub ${method} ${path} answered ${res.status}: ${(await res.text()).slice(0, 300)}`, res.status);
         }
-        const retryAfter = Number(res.headers.get("retry-after"));
-        await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : Math.min(2000 * 2 ** attempt, 120_000));
+        await sleep(retryDelayMs(res.headers, attempt, Date.now()));
         continue;
       }
       await sleep(Math.min(2000 * 2 ** attempt, 120_000));

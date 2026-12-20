@@ -12,12 +12,13 @@ Top to bottom:
 |---|---|
 | **Header** | Repository, night, run status (complete or partial) and duration; a "Needs attention · N" badge |
 | **Headline** | One big before/after figure: "Your tests now catch 87% of bugs, up from 62%", as a ring. Three tiles: tests added (main · PRs), real bugs found, PRs strengthened |
-| **Possible real bugs** | One card per proven bug: one line on what's wrong, file and line, confidence, source (main or PR). "Why?" opens the Bug Analyst's reasoning, the suggested fix and the proving test |
+| **Possible real bugs** | One card per proven bug, led by one yes/no question about intent, for example "Should `refund(600)` on a 500 payment be rejected?". Below it: file and line, confidence, source (main or PR). "Why?" opens the Bug Analyst's reasoning, the suggested fix and the proving test. Answering "Yes, that's intended" is the same as "Mark as fine" |
 | **Service map** | A tile per service, sized by amount of code and coloured by catch rate. Before/after toggle. Clicking a tile lists its new tests and the bug each catches. Link to the main PR |
 | **Open PRs** | A chip per PR with badges such as "+4 tests", "1 real bug", "No code changes", linking to the PR |
 | **Patterns** | At most three cards, one sentence each, such as "6 of 8 services had boundary checks no test noticed" |
 | **The night** | A timeline bar from start to finish: scan, main, PRs, wrap-up, with a marker where the worker was killed and resumed |
-| **Needs attention** (opens from the badge) | Parked jobs, possibly uncatchable bugs, tests accepted but not merged, each with its action button |
+| **Needs attention** (opens from the badge) | Parked jobs with their reason code, possibly uncatchable bugs, tests accepted but not merged, each with its action button |
+| **Skipped** (collapsed) | Counts of mutants skipped as noise (logging, timeouts, messages), as a second mutant on the same line, or because of a remembered verdict, so the headline percentage is honest about what was left out |
 
 **Colour:** orange for poorly tested, blue for well tested, so it reads for colour-blind viewers. Every colour also has a number or label beside it.
 

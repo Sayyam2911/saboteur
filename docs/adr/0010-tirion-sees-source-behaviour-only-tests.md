@@ -10,9 +10,9 @@ A test for a missed bug often needs types, helpers, models or setup that the ser
 
 ## Decision
 
-- Tirion gets a starting pack (service, its tests, direct imports, the planted bug, the test command, the workbench, and the last try's full record on retries) and **read access to the whole checkout**.
+- Tirion gets a starting pack (service with the bug's span marked, original vs mutated code, the existing tests that cover the bug, direct imports, allowed imports, the test command, the workbench, and the last try's full record on retries) and **read access to the whole checkout**.
 - It may **write only** the service's workbench file.
-- The Judge rejects tests that read source as text (check 2 in 03-engine.md).
+- The Judge rejects tests that read source as text (check 4 in 03-engine.md).
 - Every try is a fresh session with the full record of the previous try, so nothing depends on restoring an old conversation.
 
 ## Options considered

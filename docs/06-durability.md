@@ -21,7 +21,9 @@ When the worker starts, Omega claims any unfinished run and resumes it:
 2. The interrupted try starts again from its saved record. It doesn't count against the 3-try limit.
 3. Each workbench file is **rebuilt from the database** (`tests` with state `workbench`), so any half-written file is replaced.
 4. If the run container is gone, a new one is created, the checkout is restored to the target's head, and dependencies are installed again.
-5. A `worker.resumed` event is written. The report's timeline shows it.
+5. A scan cut short is not started from scratch: StrykerJS's incremental file (kept with the run's saved state, not only in the container) lets it reuse the mutants it had already finished.
+6. Every file the engine planted a mutant in is restored from git before work continues, so a kill during a mutant check can't leave a planted bug behind.
+7. A `worker.resumed` event is written. The report's timeline shows it.
 
 Because every try is a fresh AI session (see 03-engine.md, 3.3), nothing depends on restoring an old conversation.
 

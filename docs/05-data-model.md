@@ -15,6 +15,8 @@ users ─< repositories ─< runs ─< targets ─< services ─< mutants
                           ├─< events
                           └─< analyses
 repositories ─< commands
+repositories ─< mutant_verdicts
+ai_responses
 worker_heartbeats
 ```
 
@@ -80,12 +82,16 @@ One row for main and one per PR, per run.
 | mutator | text | e.g. `EqualityOperator` |
 | original, replacement | text | |
 | status_before | text | `killed`, `survived`, `no_coverage` |
-| priority | int | Logic mutants first |
+| priority | int | Most useful mutators first (03-engine.md 3.1) |
+| covered_by | jsonb | Existing test names that cover it, from StrykerJS per-test coverage |
+| skip_reason | text null | `noise`, `same_line`, `remembered_verdict`, or null |
 
 ### jobs
 | Column | Type | Notes |
 |---|---|---|
-| target_id, service_id, mutant_id | uuid | |
+| target_id, service_id | uuid | |
+| mutant_ids | uuid[] | One mutant, or a group of no-coverage mutants in one function |
+| queue | text | `survived` or `no_coverage` |
 | round | int | |
 | status | text | `pending`, `in_progress`, `accepted`, `already_covered`, `parked`, `possibly_uncatchable`, `possible_real_bug` |
 | tries_used | int | Counted tries only |
@@ -105,6 +111,8 @@ One row per try: the heart of the job journal.
 | error_excerpt | text | Trimmed real error output |
 | model_tokens, model_cost | int, numeric | Tracked for the report; no caps |
 | claim | text null | `UNCATCHABLE` or `POSSIBLE_REAL_BUG` |
+| angle | text | `no_existing_tests`, `with_existing_tests`, `edge_cases` (03-engine.md 3.3) |
+| reason_code | text null | The first failed Judge check, e.g. `syntax`, `forbidden_import`, `reads_source`, `duplicate`, `fails_on_original`, `flaky`, `passes_with_bug` |
 
 ### tests
 | Column | Type | Notes |
@@ -123,6 +131,7 @@ One row per try: the heart of the job journal.
 | source | text | `engine` or `pr_reviewer` |
 | verdict | text | `likely_bug`, `unclear`, `bad_test` |
 | summary | text | One line, for the card |
+| intent_question | text | Yes/no question shown first on the card |
 | reasoning | text | |
 | lines | jsonb | `[{file, line}]` |
 | suggested_fix | text | Words only |
@@ -154,6 +163,25 @@ Everything that happens, in order. Feeds the live view, the timeline and the `ru
 | status | text | `pending`, `picked`, `done`, `failed` |
 | picked_at, done_at | timestamptz | |
 | error | text null | |
+
+### mutant_verdicts
+Remembered decisions, so the same mutant on unchanged code is not worked on again.
+| Column | Type | Notes |
+|---|---|---|
+| repository_id | uuid | |
+| fingerprint | text | Hash of file path, mutator, original, replacement and the surrounding lines |
+| verdict | text | `possibly_uncatchable` or `marked_fine` |
+| job_id | uuid | Where it was decided |
+
+Unique on `repository_id, fingerprint`.
+
+### ai_responses
+Record-and-replay cache for Tirion (02-architecture.md, Development and demo aids).
+| Column | Type | Notes |
+|---|---|---|
+| request_hash | text primary key | Hash of role, instructions and starting pack |
+| role | text | |
+| response | jsonb | Tirion's output and the workbench file it wrote |
 
 ### worker_heartbeats
 | Column | Type | Notes |

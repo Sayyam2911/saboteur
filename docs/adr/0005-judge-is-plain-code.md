@@ -10,7 +10,9 @@ An AI agent writes the tests. Something must decide whether each test is kept, a
 
 ## Decision
 
-The Judge is deterministic code. Per test, in order: only the workbench file changed; no reading source as text; passes 3 times on the real code; fails with the planted bug. Three counted tries per job, each with the full record of the last. Then the job is parked.
+The Judge is deterministic code. Per test, cheapest first: only the workbench file changed; the file parses and type-checks; only allowed imports; no reading source as text; not a near-copy of another test; passes 3 times on the real code (and earlier workbench tests still pass); the new test on its own fails with the planted bug. Each failed check returns a fixed reason code with a matching retry instruction. Three counted tries per job, each with the full record of the last and a different angle (03-engine.md 3.3). Then the job is parked with the last reason code.
+
+*Updated 2026-12-20 after comparing with prior research (LLMutantKiller, TestGen-LLM): added the parse, import and duplicate checks, per-test kill credit, and reason codes.*
 
 Special cases: "uncatchable" needs a second agreeing fresh try; "possible real bug" goes to the Bug Analyst; outside failures and interrupted tries don't count.
 

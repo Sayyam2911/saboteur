@@ -50,6 +50,11 @@ Tirion is the only AI agent. Omega starts a fresh Tirion session for each piece 
 
 Shared code lives in `packages/db` (tables and queries) and `packages/shared` (types such as `Job` and `Run`).
 
+## Development and demo aids
+
+- **Offline mode:** a setting that swaps Tirion for a fake that returns canned tests and verdicts from fixture files. The whole night (Omega steps, Judge, merge, push to a test branch, dashboard) can be built and tested before Tirion and Muse Ember are proven, and without AI usage.
+- **Record and replay:** every Tirion response is saved under a hash of its role, instructions and starting pack (`ai_responses` table). With replay on, a matching request is answered from the table instead of calling the model. Demo rehearsals and repeated test runs then cost nothing and behave the same each time. Replay is off for real nightly runs.
+
 ## Repository layout
 
 ```
@@ -82,7 +87,7 @@ They never call each other. **They talk through the database.** See [ADR-0003](a
   │
   ├─ 1. Prepare main: fetch, compute changed lines since last_scanned_main_sha (all lines on first run)
   ├─ 2. Baseline: install and run the existing tests. If they fail, stop and report.
-  ├─ 3. Scan: StrykerJS per service, category by category; save missed bugs
+  ├─ 3. Scan: one StrykerJS run per category; drop noise; save missed bugs
   ├─ 4. Rounds on main: one job per service per round (see 03-engine.md)
   │      └─ after each service's last job: SonarQube check on its workbench file
   ├─ 5. Wrap up main: merge workbench → real test files, final SonarQube check,

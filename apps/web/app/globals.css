@@ -349,3 +349,5 @@ button { font-family: inherit; }
 @media (prefers-reduced-motion: reduce) { .nox-peek { animation: none; } }
 .hero-nox { position: absolute; z-index: 1; left: 79%; top: 47%; }
 .first-night > header { min-height: 100vh; }
+.caught-toast-slot { position: fixed; left: 24px; bottom: 24px; z-index: 20; }
+.caught-toast { display: flex; align-items: center; gap: 12px; padding: 8px 22px 8px 10px; border-radius: 999px; background: #0a1020; border: 1px solid #2b3866; box-shadow: 0 20px 50px rgba(0,0,0,.45); font-size: 15px; color: var(--text-night); }

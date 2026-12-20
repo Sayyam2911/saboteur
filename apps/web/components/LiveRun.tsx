@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clock } from "@/lib/format.ts";
 import type { LiveSnapshot } from "@/lib/live-view.ts";
@@ -43,10 +43,32 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
   }, [router]);
 
   const { run, worker, job, counts, events } = snap;
+
+  // Each time the Judge accepts a test, Nox pops up with the bug in a jar for a few seconds.
+  const [caught, setCaught] = useState(0);
+  const lastAccepted = useRef(counts.accepted);
+  useEffect(() => {
+    const gained = counts.accepted - lastAccepted.current;
+    lastAccepted.current = counts.accepted;
+    if (gained <= 0) return;
+    setCaught(gained);
+    const t = setTimeout(() => setCaught(0), 4_500);
+    return () => clearTimeout(t);
+  }, [counts.accepted]);
   const pct = counts.total ? Math.round((counts.done / counts.total) * 100) : 0;
 
   return (
     <main style={{ background: "#04060D", color: "#E9ECF6", paddingBottom: 120 }} className="night">
+      <div className="caught-toast-slot" role="status" aria-live="polite">
+        {caught ? (
+          <div className="caught-toast rise">
+            <Nox mood="caught" size={72} />
+            <span>
+              <b style={{ fontWeight: 600, color: "#7FA0FF" }}>Caught.</b> The Judge accepted {caught === 1 ? "a new test" : `${caught} new tests`}.
+            </span>
+          </div>
+        ) : null}
+      </div>
       <div className="wrap" style={{ paddingTop: 60 }}>
         <div className="row" style={{ justifyContent: "space-between", gap: 20 }}>
           <div className="mono" style={{ fontSize: 14, color: "#8D97B8", letterSpacing: "0.04em" }}>

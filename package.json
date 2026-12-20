@@ -1,0 +1,24 @@
+{
+  "name": "saboteur",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "db:generate": "npm run generate -w @saboteur/db",
+    "db:migrate": "npm run migrate -w @saboteur/db",
+    "worker": "npm run start -w @saboteur/worker"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

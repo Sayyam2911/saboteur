@@ -1,0 +1,15 @@
+{
+  "name": "@saboteur/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "^1.8.3",
+    "@saboteur/db": "*",
+    "@saboteur/shared": "*",
+    "typescript": "^5.9.3"
+  }
+}

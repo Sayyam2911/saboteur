@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clock } from "@/lib/format.ts";
 import type { LiveSnapshot } from "@/lib/live-view.ts";
+import { Nox } from "./Nox.tsx";
 import { CommandButton } from "./CommandButton.tsx";
 
 // The live run (docs/07 7.2): current target, service and job; the planted bug as a diff;
@@ -58,6 +59,15 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
           </div>
         </div>
 
+        <div style={{ position: "relative" }}>
+          <Nox
+            mood={worker.up ? "hunting" : "unplugged"}
+            size={170}
+            labelled
+            className="nox-hide-sm"
+            style={{ position: "absolute", right: 0, top: 10 }}
+          />
+        </div>
         <h1 className="page-title" style={{ color: "#E9ECF6" }}>
           {run?.status === "wrapping_up" || run?.stopRequested ? "Wrapping up." : run?.status === "queued" ? "About to start." : "The night shift is on."}
         </h1>

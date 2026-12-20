@@ -2,6 +2,7 @@ import * as Q from "@saboteur/db";
 import { City } from "@/components/City.tsx";
 import { Logo } from "@/components/Logo.tsx";
 import { NavLinks } from "@/components/NavLinks.tsx";
+import { Nox, type NoxMood } from "@/components/Nox.tsx";
 import { NightShiftToggle } from "@/components/NightShiftToggle.tsx";
 import { landingCity } from "@/lib/city.ts";
 import { db } from "@/lib/db.ts";
@@ -19,11 +20,13 @@ interface Props {
   lede?: React.ReactNode;
   note?: string;
   children?: React.ReactNode;
+  /** Nox in the band's empty space, left of the city. */
+  nox?: NoxMood;
 }
 
 const CITY = landingCity().filter((_, i) => i % 2 === 0);
 
-export async function AppHeader({ day = false, eyebrow, title, lede, note, children }: Props) {
+export async function AppHeader({ day = false, eyebrow, title, lede, note, children, nox }: Props) {
   const user = await requireUser();
   const repo = await Q.getActiveRepositoryForUser(db(), user.id);
   const night = await nightShift();
@@ -50,6 +53,7 @@ export async function AppHeader({ day = false, eyebrow, title, lede, note, child
         <path d="M26 6 A 15 15 0 1 0 34 30 A 12 12 0 1 1 26 6 Z" fill="#E9ECF6" />
       </svg>
       {bar}
+      {nox ? <Nox mood={nox} size={150} labelled className="nox-hide-sm" style={{ position: "absolute", right: "30%", bottom: 40, zIndex: 1 }} /> : null}
       {title ? (
         <div className="wrap" style={{ position: "relative", zIndex: 1, paddingTop: 30, paddingBottom: 70 }}>
           {eyebrow ? (

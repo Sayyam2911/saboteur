@@ -340,3 +340,11 @@ button { font-family: inherit; }
 .shift-toggle { display: inline-flex; align-items: center; gap: 8px; }
 .shift-toggle svg { flex: none; }
 .topbar nav .shift-toggle[aria-pressed="true"] { color: var(--orange-soft); }
+
+/* ---- Nox, the watcher bat --------------------------------------------------------------------- */
+.nox { pointer-events: none; user-select: none; }
+@keyframes noxpeek { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.nox-peek { animation: noxpeek 3s ease-in-out infinite; z-index: 0; opacity: .95; }
+@media (max-width: 900px) { .nox-hide-sm { display: none !important; } }
+@media (prefers-reduced-motion: reduce) { .nox-peek { animation: none; } }
+.hero-nox { position: absolute; z-index: 1; left: 79%; top: 47%; }

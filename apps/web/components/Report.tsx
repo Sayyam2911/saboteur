@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { reportCity, type CityService } from "@/lib/city.ts";
 import type { ReportView } from "@/lib/report-view.ts";
 import { City } from "./City.tsx";
+import { Nox } from "./Nox.tsx";
 import { CommandButton } from "./CommandButton.tsx";
 
 // The morning report (docs/07 7.1, website design "Report"). The city opens as last night and
@@ -239,6 +240,7 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
             <div className="hand pop" aria-hidden="true" style={{ ...d(3300, "6deg"), position: "absolute", right: -150, top: 40, fontSize: 34, color: "var(--orange-deep)", whiteSpace: "nowrap" }}>
               {after ? view.deltaNote.after : view.deltaNote.before}
             </div>
+            <Nox mood="morning" size={150} className="nox-hide-sm pop" style={{ ...d(3600), position: "absolute", right: -200, top: 96 }} />
           </div>
           <p style={{ margin: "28px 0 0", fontSize: "clamp(22px, 2.3vw, 32px)", lineHeight: 1.25, fontWeight: 300, maxWidth: 560 }}>{after ? view.heroLine.after : view.heroLine.before}</p>
           <div className="row" style={{ marginTop: 36, gap: 14 }}>
@@ -331,6 +333,7 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
               {view.bugs.map((b, i) => (
                 <article key={b.analysisId} className="bug rise" style={d(200 + i * 200)}>
                   <div className="glow" />
+                  <Nox mood="realbug" size={130} className="nox-peek nox-hide-sm" style={{ position: "absolute", right: -14, bottom: -20 }} />
                   <div className="mono" style={{ position: "relative", display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", fontSize: 14 }}>
                     <span style={{ color: "#FF9A55" }}>{b.file}</span>
                     <span style={{ color: "#A7B0CC" }}>{b.where}</span>
@@ -573,9 +576,10 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
             <div style={{ position: "relative", display: "inline-block", fontWeight: 200, fontSize: 160, lineHeight: 0.85, letterSpacing: "-0.06em", color: view.attention.length ? "var(--orange-deep)" : "var(--blue-deep)" }}>
               {view.attention.length}
               <svg aria-hidden="true" viewBox="0 0 200 200" style={{ position: "absolute", left: -54, top: -34, width: 200, height: 200, overflow: "visible" }}>
-                <path className="draw" pathLength={1} style={{ ...d(300), ["--dur" as string]: "1000ms" }} d="M110 18 C 40 10, 8 70, 22 120 C 36 172, 120 188, 160 150 C 196 116, 184 40, 120 22 C 100 16, 80 20, 64 28" fill="none" stroke={view.attention.length ? "var(--orange-deep)" : "var(--blue-deep)"} strokeWidth="3.5" strokeLinecap="round" />
+                <path className="draw" pathLength={1} style={{ ...d(300), ["--dur" as string]: "1000ms", stroke: view.attention.length ? "var(--orange-deep)" : "var(--blue-deep)" }} d="M110 18 C 40 10, 8 70, 22 120 C 36 172, 120 188, 160 150 C 196 116, 184 40, 120 22 C 100 16, 80 20, 64 28" fill="none" strokeWidth="3.5" strokeLinecap="round" />
               </svg>
             </div>
+            <Nox mood={view.attention.length ? "needsyou" : "caught"} size={130} style={{ display: "inline-block", verticalAlign: "bottom", marginLeft: 44 }} />
             <h2 style={{ margin: "24px 0 0", fontWeight: 400, fontSize: 30, letterSpacing: "-0.02em" }}>{view.attention.length === 1 ? "thing wants a human." : "things want a human."}</h2>
             <p style={{ margin: "12px 0 0", fontSize: 17, lineHeight: 1.5, color: "var(--muted-day)" }}>Nothing here is retried behind your back. Each waits for you.</p>
             {view.attention.length ? (

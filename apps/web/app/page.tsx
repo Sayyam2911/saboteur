@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { auth } from "@/auth.ts";
 import { City } from "@/components/City.tsx";
+import { Nox } from "@/components/Nox.tsx";
 import { Logo } from "@/components/Logo.tsx";
 import { landingCity } from "@/lib/city.ts";
 import { signInWithGitHub } from "./actions.ts";
@@ -49,6 +50,7 @@ export default async function Landing() {
     <main style={{ background: "#04060D", minHeight: "100vh", overflow: "hidden" }}>
       <section className="hero">
         <City towers={towers} size={40} plate={760} variant="night" tilt style={{ left: "58%", top: "66%" }} />
+        <Nox mood="watching" size={170} labelled className="nox-hide-sm hero-nox" />
 
         <div className="wrap nav">
           <Logo />

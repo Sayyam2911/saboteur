@@ -48,7 +48,8 @@ export async function AppHeader({ day = false, eyebrow, title, lede, note, child
   if (day) return <header>{bar}</header>;
   return (
     <header className="night night-band">
-      <City towers={CITY} size={28} plate={520} variant="night" style={{ left: "80%", top: "96%" }} className="band-city" />
+      {/* The small city needs the title's height; over a bare top bar it would cover the links. */}
+      {title ? <City towers={CITY} size={28} plate={520} variant="night" style={{ left: "80%", top: "96%" }} className="band-city" /> : null}
       <svg className="pop" aria-hidden="true" style={{ position: "absolute", right: "9%", top: 110 }} width="46" height="46" viewBox="0 0 40 40">
         <path d="M26 6 A 15 15 0 1 0 34 30 A 12 12 0 1 1 26 6 Z" fill="#E9ECF6" />
       </svg>

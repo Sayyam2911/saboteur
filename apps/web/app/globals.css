@@ -348,3 +348,4 @@ button { font-family: inherit; }
 @media (max-width: 900px) { .nox-hide-sm { display: none !important; } }
 @media (prefers-reduced-motion: reduce) { .nox-peek { animation: none; } }
 .hero-nox { position: absolute; z-index: 1; left: 79%; top: 47%; }
+.first-night > header { min-height: 100vh; }

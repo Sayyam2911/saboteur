@@ -43,7 +43,7 @@ export default async function Dashboard() {
   }
 
   return (
-    <main>
+    <main className="first-night">
       <AppHeader
         nox="sleeping"
         eyebrow={`${repo.owner}/${repo.name}`.toUpperCase()}

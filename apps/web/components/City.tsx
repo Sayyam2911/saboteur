@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { LOOKS, type Tower } from "@/lib/city.ts";
+import { LOOKS, NIGHT_SHIFT_LOOKS, type Tower } from "@/lib/city.ts";
 
 // The 3D isometric city, drawn with CSS 3D transforms (no WebGL). Each tower is five faces.
 
@@ -16,9 +16,11 @@ interface CityProps {
   tilt?: boolean;
   style?: React.CSSProperties;
   className?: string;
+  /** Day city drawn for night shift: same towers and motion, night colours. */
+  dark?: boolean;
 }
 
-export function City({ towers, size, plate, variant, tilt = false, style, className }: CityProps) {
+export function City({ towers, size, plate, variant, tilt = false, style, className, dark = false }: CityProps) {
   const tiltRef = useRef<HTMLDivElement>(null);
   const baseX = variant === "night" ? 62 : 60;
 
@@ -52,7 +54,7 @@ export function City({ towers, size, plate, variant, tilt = false, style, classN
         <div className={`plate ${night ? "spin" : "drift"}`} style={{ left: -half, top: -half, width: plate, height: plate, transform: "rotateZ(-38deg)" }}>
           <div className={night ? "grid-night" : "grid-day"} style={{ inset: night ? -320 : -260, backgroundSize: `${gridStep}px ${gridStep}px` }} />
           {towers.map((t, i) => {
-            const look = LOOKS[t.look];
+            const look = (dark ? NIGHT_SHIFT_LOOKS : LOOKS)[t.look];
             const flip = t.look === "flip";
             const delay: React.CSSProperties = night ? { animationDelay: `${t.delay}ms` } : { transitionDelay: `${t.delay}ms` };
             const faceCls = `f ${flip ? "fs" : ""}`;

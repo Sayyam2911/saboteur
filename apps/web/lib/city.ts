@@ -120,3 +120,10 @@ export const LOOKS: Record<TowerLook, { top: string; a: string; b: string; c: st
   fire: { top: "#FFB27A", a: "#FF8A3D", b: "#B53D0A", c: "#D9581C", glow: "0 0 50px 10px rgba(255,138,61,.45)" },
   plot: { top: "#E4DFD4", a: "#D6D0C4", b: "#CFC8BA", c: "#D6D0C4", glow: "none" },
 };
+
+/** The report city under night shift: plain towers go dark like the landing city, lots go dim. */
+export const NIGHT_SHIFT_LOOKS: Record<TowerLook, { top: string; a: string; b: string; c: string; glow: string }> = {
+  ...LOOKS,
+  day: LOOKS.night,
+  plot: { top: "#0F1838", a: "#0B1330", b: "#08102A", c: "#0B1330", glow: "none" },
+};

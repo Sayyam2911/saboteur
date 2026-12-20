@@ -10,6 +10,7 @@ import { liveSnapshot } from "@/lib/live.ts";
 import { buildReportView } from "@/lib/report-view.ts";
 import { nextShiftLabel } from "@/lib/schedule.ts";
 import { requireRepo } from "@/lib/session.ts";
+import { nightShift } from "@/lib/shift.ts";
 
 // Home (docs/07 7.2): the live view while a run is going, otherwise the latest report.
 
@@ -35,7 +36,7 @@ export default async function Dashboard() {
           <div className="wrap row" style={{ justifyContent: "flex-end" }}>
             <CommandButton type="run_now" label="Run now" className="btn btn-sm btn-ink" />
           </div>
-          <Report view={buildReportView(report, settings.timezone)} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} />
+          <Report view={buildReportView(report, settings.timezone)} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} dark={await nightShift()} />
         </main>
       </>
     );

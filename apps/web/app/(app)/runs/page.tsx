@@ -8,14 +8,14 @@ import { dayStamp, duration } from "@/lib/format.ts";
 import { requireRepo } from "@/lib/session.ts";
 
 const STATUS: Record<string, { text: string; color: string }> = {
-  queued: { text: "waiting to start", color: "#5B6178" },
-  preparing: { text: "starting", color: "#2448C9" },
-  working: { text: "running now", color: "#2448C9" },
-  wrapping_up: { text: "wrapping up", color: "#2448C9" },
-  complete: { text: "complete", color: "#2448C9" },
-  partial: { text: "partial, hit the time limit", color: "#B53D0A" },
-  failed: { text: "failed", color: "#B53D0A" },
-  stopped: { text: "stopped by hand", color: "#5B6178" },
+  queued: { text: "waiting to start", color: "var(--muted-day)" },
+  preparing: { text: "starting", color: "var(--blue-deep)" },
+  working: { text: "running now", color: "var(--blue-deep)" },
+  wrapping_up: { text: "wrapping up", color: "var(--blue-deep)" },
+  complete: { text: "complete", color: "var(--blue-deep)" },
+  partial: { text: "partial, hit the time limit", color: "var(--orange-deep)" },
+  failed: { text: "failed", color: "var(--orange-deep)" },
+  stopped: { text: "stopped by hand", color: "var(--muted-day)" },
 };
 
 export default async function PastRuns() {
@@ -29,7 +29,7 @@ export default async function PastRuns() {
         {runs.length === 0 ? <p className="lede">No nights yet. The first one starts at the nightly time in Settings, or with Run now on Home.</p> : null}
         {runs.map((r, i) => {
           const minutes = r.startedAt && r.endedAt ? Math.round((r.endedAt.getTime() - r.startedAt.getTime()) / 60000) : null;
-          const st = STATUS[r.status] ?? { text: r.status, color: "#5B6178" };
+          const st = STATUS[r.status] ?? { text: r.status, color: "var(--muted-day)" };
           const h = r.headline;
           const tests = h ? h.testsAddedMain + h.testsAddedPrs : null;
           return (
@@ -50,8 +50,8 @@ export default async function PastRuns() {
                   {minutes !== null ? ` · ${duration(minutes)}` : ""}
                 </span>
                 {h ? (
-                  <span style={{ fontSize: 16, color: "#2A3048" }}>
-                    <b style={{ fontWeight: 600 }}>{tests}</b> tests added · <b style={{ fontWeight: 600, color: h.realBugs ? "#B53D0A" : undefined }}>{h.realBugs}</b> real bug{h.realBugs === 1 ? "" : "s"} · <b style={{ fontWeight: 600 }}>{h.prsStrengthened}</b> PR{h.prsStrengthened === 1 ? "" : "s"} strengthened
+                  <span style={{ fontSize: 16, color: "var(--body-day)" }}>
+                    <b style={{ fontWeight: 600 }}>{tests}</b> tests added · <b style={{ fontWeight: 600, color: h.realBugs ? "var(--orange-deep)" : undefined }}>{h.realBugs}</b> real bug{h.realBugs === 1 ? "" : "s"} · <b style={{ fontWeight: 600 }}>{h.prsStrengthened}</b> PR{h.prsStrengthened === 1 ? "" : "s"} strengthened
                   </span>
                 ) : null}
               </div>
@@ -60,9 +60,9 @@ export default async function PastRuns() {
                   <>
                     <div className="run-pct">
                       {h.after}
-                      <span style={{ fontSize: "0.4em", color: "#5B6178" }}>%</span>
+                      <span style={{ fontSize: "0.4em", color: "var(--muted-day)" }}>%</span>
                     </div>
-                    <div className="hand" style={{ fontSize: 24, color: h.before !== null && h.after > h.before ? "#2448C9" : "#716C60" }}>
+                    <div className="hand" style={{ fontSize: 24, color: h.before !== null && h.after > h.before ? "var(--blue-deep)" : "var(--faint-day)" }}>
                       {h.before !== null ? (h.after > h.before ? `up from ${h.before}%` : `was ${h.before}%`) : "caught"}
                     </div>
                   </>

@@ -2,9 +2,11 @@ import * as Q from "@saboteur/db";
 import { City } from "@/components/City.tsx";
 import { Logo } from "@/components/Logo.tsx";
 import { NavLinks } from "@/components/NavLinks.tsx";
+import { NightShiftToggle } from "@/components/NightShiftToggle.tsx";
 import { landingCity } from "@/lib/city.ts";
 import { db } from "@/lib/db.ts";
 import { requireUser } from "@/lib/session.ts";
+import { nightShift } from "@/lib/shift.ts";
 import { signOutAction } from "@/app/actions.ts";
 
 // The dashboard's night band: the top bar over night ink, a big thin title, a small city turning
@@ -24,6 +26,7 @@ const CITY = landingCity().filter((_, i) => i % 2 === 0);
 export async function AppHeader({ day = false, eyebrow, title, lede, note, children }: Props) {
   const user = await requireUser();
   const repo = await Q.getActiveRepositoryForUser(db(), user.id);
+  const night = await nightShift();
   const bar = (
     <div className="wrap topbar" style={{ position: "relative", zIndex: 2 }}>
       <div className="left">
@@ -32,6 +35,7 @@ export async function AppHeader({ day = false, eyebrow, title, lede, note, child
       </div>
       <nav aria-label="Dashboard">
         <NavLinks />
+        <NightShiftToggle initial={night} />
         <form action={signOutAction} style={{ margin: 0 }}>
           <button type="submit">Sign out</button>
         </form>

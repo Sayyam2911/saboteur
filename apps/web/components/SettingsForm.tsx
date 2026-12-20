@@ -126,7 +126,7 @@ export function SettingsForm({ values }: { values: Record<string, string> }) {
             {pending ? "Saving..." : "Save settings"}
           </button>
           {state.saved ? (
-            <span className="hand" role="status" style={{ fontSize: 26, color: "#2448C9" }}>
+            <span className="hand" role="status" style={{ fontSize: 26, color: "var(--blue-deep)" }}>
               saved! the next night uses these.
             </span>
           ) : null}

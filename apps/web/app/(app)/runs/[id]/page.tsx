@@ -8,6 +8,7 @@ import { db } from "@/lib/db.ts";
 import { buildReportView } from "@/lib/report-view.ts";
 import { nextShiftLabel } from "@/lib/schedule.ts";
 import { requireRepo } from "@/lib/session.ts";
+import { nightShift } from "@/lib/shift.ts";
 
 // One run's report. The main PR description and PR comments link here (REPORT_BASE_URL/runs/<id>).
 
@@ -35,7 +36,7 @@ export default async function RunReport({ params }: { params: Promise<{ id: stri
     <>
       <AppHeader day />
       <main>
-        <Report view={buildReportView(report, settings.timezone)} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} />
+        <Report view={buildReportView(report, settings.timezone)} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} dark={await nightShift()} />
       </main>
     </>
   );

@@ -16,6 +16,8 @@ interface Props {
   nextShift: string;
   /** The sample report shows the buttons but sends nothing. */
   demo?: boolean;
+  /** Night shift is on: draw the city in night colours. */
+  dark?: boolean;
 }
 
 function useReduceMotion(): boolean {
@@ -89,12 +91,12 @@ function useReveal(root: React.RefObject<HTMLDivElement | null>, onReveal: (el: 
   }, [root, onReveal]);
 }
 
-const TONE = { blue: "#2448C9", orange: "#B53D0A", ink: "#0B1024", muted: "#5B6178" } as const;
+const TONE = { blue: "var(--blue-deep)", orange: "var(--orange-deep)", ink: "var(--text-day)", muted: "var(--muted-day)" } as const;
 
 function Squiggle({ color, delay }: { color: string; delay: number }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 200 20" preserveAspectRatio="none" style={{ position: "absolute", left: 0, bottom: -14, width: "100%", height: 14, overflow: "visible" }}>
-      <path className="draw" pathLength={1} style={{ ["--d" as string]: `${delay}ms`, ["--dur" as string]: "700ms" }} d="M4 12 C 50 4, 120 18, 196 6" fill="none" stroke={color} strokeWidth="4" strokeLinecap="round" />
+      <path className="draw" pathLength={1} style={{ ["--d" as string]: `${delay}ms`, ["--dur" as string]: "700ms", stroke: color }} d="M4 12 C 50 4, 120 18, 196 6" fill="none" strokeWidth="4" strokeLinecap="round" />
     </svg>
   );
 }
@@ -173,7 +175,7 @@ function Stars() {
   );
 }
 
-export function Report({ view, city, nextShift, demo = false }: Props) {
+export function Report({ view, city, nextShift, demo = false, dark = false }: Props) {
   const [mode, setMode] = useState<"before" | "after">("before");
   const [open, setOpen] = useState<string | null>(view.services[0]?.path ?? null);
   const [showAll, setShowAll] = useState<string | null>(null);
@@ -206,7 +208,7 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
       {/* HERO: the city by day */}
       <section className="rv wrap report-hero" data-rv="hero">
         <div className="sun sunglow" aria-hidden="true" />
-        <City towers={towers} size={34} plate={660} variant="day" style={{ left: "70%", top: "58%" }} />
+        <City towers={towers} size={34} plate={660} variant="day" dark={dark} style={{ left: "70%", top: "58%" }} />
 
         <div aria-hidden="true" style={{ position: "absolute", right: 40, top: 640, width: 290, zIndex: 3 }}>
           <svg width="120" height="90" viewBox="0 0 120 90" style={{ position: "absolute", left: -116, top: -78, overflow: "visible" }}>
@@ -215,13 +217,13 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
               <path className="draw" pathLength={1} style={{ ...d(3400), ["--dur" as string]: "300ms" }} d="M12 30 L22 16 L36 26" />
             </g>
           </svg>
-          <div className="hand pop" style={{ ...d(2900, "-3deg"), fontSize: 27, lineHeight: 1.05, color: "#2448C9" }}>
+          <div className="hand pop" style={{ ...d(2900, "-3deg"), fontSize: 27, lineHeight: 1.05, color: "var(--blue-deep)" }}>
             {after ? view.cityNote.after : view.cityNote.before}
           </div>
         </div>
 
         <div style={{ position: "relative", zIndex: 2, maxWidth: 640 }}>
-          <div className="mono" style={{ fontSize: 14, color: "#5B6178", letterSpacing: "0.04em" }}>
+          <div className="mono" style={{ fontSize: 14, color: "var(--muted-day)", letterSpacing: "0.04em" }}>
             {view.stamp}
             {view.duration ? ` · ${view.duration.toUpperCase()}` : ""}
             {view.partial ? " · PARTIAL NIGHT" : ""}
@@ -234,7 +236,7 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
             <svg aria-hidden="true" viewBox="0 0 400 260" preserveAspectRatio="none" style={{ position: "absolute", left: -36, top: -6, width: "calc(100% + 60px)", height: "calc(100% + 30px)", overflow: "visible", pointerEvents: "none" }}>
               <path className="draw" pathLength={1} style={{ ...d(2200), ["--dur" as string]: "1300ms" }} d="M210 24 C 90 10, 14 60, 20 140 C 26 220, 150 252, 270 236 C 380 220, 398 120, 352 60 C 316 16, 240 8, 170 22" fill="none" stroke="#FF8A3D" strokeWidth="4" strokeLinecap="round" />
             </svg>
-            <div className="hand pop" aria-hidden="true" style={{ ...d(3300, "6deg"), position: "absolute", right: -150, top: 40, fontSize: 34, color: "#B53D0A", whiteSpace: "nowrap" }}>
+            <div className="hand pop" aria-hidden="true" style={{ ...d(3300, "6deg"), position: "absolute", right: -150, top: 40, fontSize: 34, color: "var(--orange-deep)", whiteSpace: "nowrap" }}>
               {after ? view.deltaNote.after : view.deltaNote.before}
             </div>
           </div>
@@ -248,13 +250,13 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
                 This morning
               </button>
             </div>
-            <span className="hand" aria-hidden="true" style={{ fontSize: 25, color: "#5B6178" }}>
+            <span className="hand" aria-hidden="true" style={{ fontSize: 25, color: "var(--muted-day)" }}>
               &lt;- flip it, watch the city
             </span>
           </div>
           <div className="legend">
             <span>
-              <i style={{ background: "#2448C9" }} />
+              <i style={{ background: "var(--blue-deep)" }} />
               Planted bug, caught
             </span>
             <span>
@@ -378,7 +380,7 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
               Every service,
               <br />a little harder to fool.
             </h2>
-            <p style={{ margin: 0, maxWidth: 340, fontSize: 17, lineHeight: 1.5, color: "#5B6178" }}>The faint bar is last night. The solid bar is this morning. Click a service to see what changed.</p>
+            <p style={{ margin: 0, maxWidth: 340, fontSize: 17, lineHeight: 1.5, color: "var(--muted-day)" }}>The faint bar is last night. The solid bar is this morning. Click a service to see what changed.</p>
           </div>
           <div style={{ marginTop: 70 }}>
             {view.services.map((v, i) => {
@@ -391,19 +393,19 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
                     <span style={{ fontSize: 20, fontWeight: 500 }}>
                       {v.name}
                       {v.target !== "main" ? (
-                        <span className="mono" style={{ fontSize: 13, color: "#5B6178", marginLeft: 8 }}>
+                        <span className="mono" style={{ fontSize: 13, color: "var(--muted-day)", marginLeft: 8 }}>
                           {v.target}
                         </span>
                       ) : null}
                     </span>
                     <span className="bar">
                       <span className="b grow" style={{ ...d(200 + i * 90), width: `${v.before}%` }} />
-                      <span className="a grow" style={{ ...d(700 + i * 110), width: `${shown}%`, background: strong ? "#2448C9" : "#5A6FB8" }} />
+                      <span className="a grow" style={{ ...d(700 + i * 110), width: `${shown}%`, background: strong ? "var(--blue-deep)" : "#5A6FB8" }} />
                     </span>
                     <span className="mono" style={{ fontSize: 16, textAlign: "right" }}>
-                      <span style={{ color: "#716C60" }}>{v.before}</span> → <b>{shown}%</b>
+                      <span style={{ color: "var(--faint-day)" }}>{v.before}</span> → <b>{shown}%</b>
                     </span>
-                    <span className="hand pop" style={{ ...d(1500 + i * 110, "-5deg"), fontSize: 27, color: strong ? "#2448C9" : "#716C60" }}>
+                    <span className="hand pop" style={{ ...d(1500 + i * 110, "-5deg"), fontSize: 27, color: strong ? "var(--blue-deep)" : "var(--faint-day)" }}>
                       {after && v.gain > 0 ? `+${v.gain}` : ""}
                     </span>
                   </button>
@@ -416,18 +418,18 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
                         <span>
                           <b>{v.left}</b> bug{v.left === 1 ? "" : "s"} still slip through
                         </span>
-                        <span className="mono" style={{ fontSize: 13, color: "#5B6178" }}>
+                        <span className="mono" style={{ fontSize: 13, color: "var(--muted-day)" }}>
                           {v.path}
                         </span>
                       </div>
-                      {v.caption ? <span style={{ color: "#5B6178" }}>{v.caption}</span> : null}
+                      {v.caption ? <span style={{ color: "var(--muted-day)" }}>{v.caption}</span> : null}
                       {v.tests.length > 0 ? (
                         <ul>
                           {(showAll === v.path ? v.tests : v.tests.slice(0, 4)).map((t) => (
                             <li key={t.testId}>
                               <span>
                                 <b style={{ fontWeight: 500 }}>{t.name}</b>
-                                <span style={{ color: "#5B6178" }}> catches {t.catches.replace(/`/g, "")}</span>
+                                <span style={{ color: "var(--muted-day)" }}> catches {t.catches.replace(/`/g, "")}</span>
                                 {t.state === "unmerged" ? <span className="note-err"> · not merged</span> : null}
                               </span>
                               {t.state === "merged" ? <CommandButton demo={demo} type="drop_test" payload={{ testId: t.testId }} label="Drop this test" /> : null}
@@ -435,7 +437,7 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
                           ))}
                           {v.tests.length > 4 && showAll !== v.path ? (
                             <li>
-                              <button type="button" className="btn btn-sm" style={{ paddingLeft: 0, color: "#2448C9" }} onClick={() => setShowAll(v.path)}>
+                              <button type="button" className="btn btn-sm" style={{ paddingLeft: 0, color: "var(--blue-deep)" }} onClick={() => setShowAll(v.path)}>
                                 Show {v.tests.length - 4} more
                               </button>
                             </li>
@@ -449,7 +451,7 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
             })}
           </div>
           {view.bestGain ? (
-            <div className="hand pop" aria-hidden="true" style={{ ...d(2600, "2deg"), margin: "26px 0 0 auto", width: "max-content", maxWidth: "100%", fontSize: 28, color: "#2448C9" }}>
+            <div className="hand pop" aria-hidden="true" style={{ ...d(2600, "2deg"), margin: "26px 0 0 auto", width: "max-content", maxWidth: "100%", fontSize: 28, color: "var(--blue-deep)" }}>
               {view.bestGain}
             </div>
           ) : null}
@@ -459,7 +461,7 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
       {/* PATTERNS */}
       {view.patterns.length > 0 ? (
         <section className="rv wrap-narrow" data-rv="patterns" style={{ paddingTop: 120, paddingBottom: 40 }}>
-          <div className="mono" style={{ fontSize: 14, color: "#5B6178", letterSpacing: "0.04em" }}>
+          <div className="mono" style={{ fontSize: 14, color: "var(--muted-day)", letterSpacing: "0.04em" }}>
             WHAT YOUR TESTS KEEP MISSING
           </div>
           <div style={{ marginTop: 40, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(300px, 100%), 1fr))", gap: 24 }}>
@@ -479,7 +481,7 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
           <h2 style={{ margin: 0, fontWeight: 300, fontSize: "clamp(40px, 4.6vw, 72px)", lineHeight: 1, letterSpacing: "-0.04em" }}>
             {view.prs.length === 1 ? "One pull request," : `${view.prs.length} pull requests,`}
             <br />
-            <span style={{ color: "#5B6178" }}>checked before you review {view.prs.length === 1 ? "it" : "them"}.</span>
+            <span style={{ color: "var(--muted-day)" }}>checked before you review {view.prs.length === 1 ? "it" : "them"}.</span>
           </h2>
           <div style={{ marginTop: 60, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))", gap: 20 }}>
             {view.prs.map((r, i) => (
@@ -493,7 +495,7 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
                   ))}
                 </div>
                 {r.stamp ? (
-                  <div className="stamp pop" aria-hidden="true" style={{ ...d(900 + i * 200, "12deg"), color: r.stamp.tone === "orange" ? "#FF9A55" : "#2448C9" }}>
+                  <div className="stamp pop" aria-hidden="true" style={{ ...d(900 + i * 200, "12deg"), color: r.stamp.tone === "orange" ? "#FF9A55" : "var(--blue-deep)" }}>
                     {r.stamp.text}
                   </div>
                 ) : null}
@@ -506,7 +508,7 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
       {/* THE NIGHT: the moon crosses the night and becomes the sun */}
       {view.phases.length > 0 ? (
         <section className="rv wrap-narrow" data-rv="night" style={{ paddingTop: 120, paddingBottom: 40 }}>
-          <div className="mono" style={{ fontSize: 14, color: "#5B6178", letterSpacing: "0.04em" }}>
+          <div className="mono" style={{ fontSize: 14, color: "var(--muted-day)", letterSpacing: "0.04em" }}>
             HOW THE NIGHT WENT{view.clockMarks.length ? ` · ${view.clockMarks[0]} TO ${view.clockMarks.at(-1)}` : ""}
           </div>
           <div className="timeline">
@@ -534,23 +536,23 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
             </div>
             {view.resumes.map((m, i) => (
               <div key={i}>
-                <div style={{ position: "absolute", left: `${m.at}%`, top: 0, bottom: 0, width: 2, background: "#B53D0A" }} />
-                <div style={{ position: "absolute", left: `${m.at}%`, top: 0, transform: "translateX(10px)", fontSize: 14, lineHeight: 1.3, color: "#2448C9", fontWeight: 600, whiteSpace: "nowrap" }}>{m.label} worker back, nothing lost</div>
+                <div style={{ position: "absolute", left: `${m.at}%`, top: 0, bottom: 0, width: 2, background: "var(--orange-deep)" }} />
+                <div style={{ position: "absolute", left: `${m.at}%`, top: 0, transform: "translateX(10px)", fontSize: 14, lineHeight: 1.3, color: "var(--blue-deep)", fontWeight: 600, whiteSpace: "nowrap" }}>{m.label} worker back, nothing lost</div>
                 {i === 0 ? (
-                  <div className="hand pop" aria-hidden="true" style={{ ...d(800, "-2deg"), position: "absolute", left: `calc(${Math.min(m.at, 55)}% + 14px)`, bottom: -14, fontSize: 26, color: "#2448C9", whiteSpace: "nowrap" }}>
+                  <div className="hand pop" aria-hidden="true" style={{ ...d(800, "-2deg"), position: "absolute", left: `calc(${Math.min(m.at, 55)}% + 14px)`, bottom: -14, fontSize: 26, color: "var(--blue-deep)", whiteSpace: "nowrap" }}>
                     &lt;- the plug was pulled. It just carried on.
                   </div>
                 ) : null}
               </div>
             ))}
           </div>
-          <div className="mono" style={{ marginTop: 22, display: "flex", justifyContent: "space-between", fontSize: 13, color: "#716C60" }}>
+          <div className="mono" style={{ marginTop: 22, display: "flex", justifyContent: "space-between", fontSize: 13, color: "var(--faint-day)" }}>
             {view.clockMarks.map((c, i) => (
               <span key={i}>{c}</span>
             ))}
           </div>
           {view.skipped.length > 0 ? (
-            <details style={{ marginTop: 40, color: "#5B6178", fontSize: 15 }}>
+            <details style={{ marginTop: 40, color: "var(--muted-day)", fontSize: 15 }}>
               <summary style={{ cursor: "pointer", minHeight: 44, display: "flex", alignItems: "center" }}>Left out of the percentage</summary>
               <ul style={{ margin: "8px 0 0", paddingLeft: 18, lineHeight: 1.8 }}>
                 {view.skipped.map((s) => (
@@ -568,23 +570,23 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
       <section id="attention" className="rv wrap-narrow" data-rv="attention" style={{ paddingTop: 130, paddingBottom: 150 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(260px, 100%), 1fr))", gap: 60 }}>
           <div>
-            <div style={{ position: "relative", display: "inline-block", fontWeight: 200, fontSize: 160, lineHeight: 0.85, letterSpacing: "-0.06em", color: view.attention.length ? "#B53D0A" : "#2448C9" }}>
+            <div style={{ position: "relative", display: "inline-block", fontWeight: 200, fontSize: 160, lineHeight: 0.85, letterSpacing: "-0.06em", color: view.attention.length ? "var(--orange-deep)" : "var(--blue-deep)" }}>
               {view.attention.length}
               <svg aria-hidden="true" viewBox="0 0 200 200" style={{ position: "absolute", left: -54, top: -34, width: 200, height: 200, overflow: "visible" }}>
-                <path className="draw" pathLength={1} style={{ ...d(300), ["--dur" as string]: "1000ms" }} d="M110 18 C 40 10, 8 70, 22 120 C 36 172, 120 188, 160 150 C 196 116, 184 40, 120 22 C 100 16, 80 20, 64 28" fill="none" stroke={view.attention.length ? "#B53D0A" : "#2448C9"} strokeWidth="3.5" strokeLinecap="round" />
+                <path className="draw" pathLength={1} style={{ ...d(300), ["--dur" as string]: "1000ms" }} d="M110 18 C 40 10, 8 70, 22 120 C 36 172, 120 188, 160 150 C 196 116, 184 40, 120 22 C 100 16, 80 20, 64 28" fill="none" stroke={view.attention.length ? "var(--orange-deep)" : "var(--blue-deep)"} strokeWidth="3.5" strokeLinecap="round" />
               </svg>
             </div>
             <h2 style={{ margin: "24px 0 0", fontWeight: 400, fontSize: 30, letterSpacing: "-0.02em" }}>{view.attention.length === 1 ? "thing wants a human." : "things want a human."}</h2>
-            <p style={{ margin: "12px 0 0", fontSize: 17, lineHeight: 1.5, color: "#5B6178" }}>Nothing here is retried behind your back. Each waits for you.</p>
+            <p style={{ margin: "12px 0 0", fontSize: 17, lineHeight: 1.5, color: "var(--muted-day)" }}>Nothing here is retried behind your back. Each waits for you.</p>
             {view.attention.length ? (
-              <div className="hand pop" aria-hidden="true" style={{ ...d(1300, "-4deg"), marginTop: 20, fontSize: 27, color: "#5B6178" }}>
+              <div className="hand pop" aria-hidden="true" style={{ ...d(1300, "-4deg"), marginTop: 20, fontSize: 27, color: "var(--muted-day)" }}>
                 a few minutes, with coffee
               </div>
             ) : null}
           </div>
           <div style={{ gridColumn: "span 2" }}>
             {view.attention.length === 0 ? (
-              <p style={{ margin: 0, fontSize: 20, lineHeight: 1.5, color: "#2A3048" }}>Nothing. Every job finished, every test merged.</p>
+              <p style={{ margin: 0, fontSize: 20, lineHeight: 1.5, color: "var(--body-day)" }}>Nothing. Every job finished, every test merged.</p>
             ) : (
               view.attention.map((a, i) => (
                 <div key={i} className="attn-row rise" style={d(i * 100)}>

@@ -52,7 +52,7 @@ export default async function ChooseRepo() {
                 </div>
                 <div>
                   <div style={{ fontSize: 22, fontWeight: 500, letterSpacing: "-0.01em", overflowWrap: "anywhere" }}>{r.name}</div>
-                  <div className="mono" style={{ marginTop: 6, fontSize: 13, color: picked ? "#A7B0CC" : "#5B6178" }}>
+                  <div className="mono" style={{ marginTop: 6, fontSize: 13, color: picked ? "#A7B0CC" : "var(--muted-day)" }}>
                     {[r.language ?? "no language", r.fork ? "fork" : null, r.defaultBranch].filter(Boolean).join(" · ")}
                   </div>
                   {r.description ? <p style={{ margin: "10px 0 0", fontSize: 15, lineHeight: 1.45, color: picked ? "#C3CADF" : "#3B4260" }}>{r.description}</p> : null}

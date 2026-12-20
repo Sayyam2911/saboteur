@@ -57,6 +57,22 @@ function oneOf<T extends string>(env: Env, key: string, allowed: readonly T[], f
 
 const opt = (env: Env, key: string): string | null => (env[key] ? (env[key] as string) : null);
 
+/** An optional http(s) address, without a trailing slash; a typo fails at start, not at 3 AM. */
+function httpUrl(env: Env, key: string): string | null {
+  const raw = opt(env, key);
+  if (!raw) return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw new Error(`${key} must be an http(s) address, got "${raw}"`);
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error(`${key} must be an http(s) address, got "${raw}"`);
+  let end = raw.length;
+  while (end > 0 && raw[end - 1] === "/") end--;
+  return raw.slice(0, end);
+}
+
 /** Everything comes from environment variables, never from images (docs/02 "Deployment"). */
 export function loadConfig(env: Env = process.env, cwd = process.cwd()): WorkerConfig {
   const databaseUrl = env.DATABASE_URL;
@@ -71,7 +87,7 @@ export function loadConfig(env: Env = process.env, cwd = process.cwd()): WorkerC
     databaseUrl,
     encryptionKey,
     githubToken,
-    githubApiUrl: opt(env, "GITHUB_API_URL"),
+    githubApiUrl: httpUrl(env, "GITHUB_API_URL"),
     authorEmail: opt(env, "GITHUB_NOREPLY_EMAIL"),
     workerId: env.WORKER_ID || `worker-${hostname()}-${process.pid}`,
     workDir: env.WORK_DIR || join(cwd, ".work"),
@@ -90,10 +106,10 @@ export function loadConfig(env: Env = process.env, cwd = process.cwd()): WorkerC
     tirionEffort: opt(env, "TIRION_REASONING_EFFORT"),
     aiTimeoutSec: int(env, "AI_TIMEOUT_SEC", 1800),
     testTimeoutMs: int(env, "TEST_TIMEOUT_MS", 10 * 60_000),
-    sonarHost: env.SONAR_HOST_URL || "https://sonarcloud.io",
+    sonarHost: httpUrl(env, "SONAR_HOST_URL") ?? "https://sonarcloud.io",
     sonarToken: opt(env, "SONAR_TOKEN"),
     sonarOrganization: opt(env, "SONAR_ORGANIZATION"),
-    reportBaseUrl: opt(env, "REPORT_BASE_URL"),
+    reportBaseUrl: httpUrl(env, "REPORT_BASE_URL"),
     heartbeatMs: int(env, "HEARTBEAT_MS", 5_000),
     pollMs: int(env, "POLL_MS", 3_000),
   };

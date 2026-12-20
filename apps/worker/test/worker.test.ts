@@ -197,5 +197,8 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...base, AI_MODE: "offline" }, "/app")).toThrow("OFFLINE_FIXTURES_DIR");
     expect(() => loadConfig({ ...base, RUN_ENV: "vm" }, "/app")).toThrow("RUN_ENV must be one of");
     expect(() => loadConfig({ ...base, POLL_MS: "-1" }, "/app")).toThrow("POLL_MS");
+    expect(() => loadConfig({ ...base, REPORT_BASE_URL: "saboteur.example" }, "/app")).toThrow("REPORT_BASE_URL must be an http(s) address");
+    expect(() => loadConfig({ ...base, SONAR_HOST_URL: "ftp://x" }, "/app")).toThrow("SONAR_HOST_URL");
+    expect(loadConfig({ ...base, REPORT_BASE_URL: "https://s.example/" }, "/app").reportBaseUrl).toBe("https://s.example");
   });
 });

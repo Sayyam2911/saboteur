@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 
 export interface ExecOptions {
   cwd?: string;
@@ -31,6 +31,20 @@ function capture(chunks: string[], size: { n: number }, data: Buffer): void {
   chunks.push(text);
 }
 
+const GROUP_KILL = process.platform !== "win32";
+
+function killTree(child: ChildProcess): void {
+  if (GROUP_KILL && child.pid) {
+    try {
+      process.kill(-child.pid, "SIGKILL");
+      return;
+    } catch {
+      // The group is already gone; fall through to the single process.
+    }
+  }
+  child.kill("SIGKILL");
+}
+
 /** Spawn a process and collect its output. Shared by the local and docker executors. */
 export function runProcess(
   file: string,
@@ -43,7 +57,12 @@ export function runProcess(
       env: options.env ? { ...process.env, ...options.env } : process.env,
       shell: options.shell ?? false,
       windowsHide: true,
+      // Its own process group on POSIX, so a timeout can kill the shell AND what it started
+      // (vitest, StrykerJS workers); otherwise they keep the pipes open and the run hangs.
+      detached: GROUP_KILL,
     });
+    // A process that exits without reading its input must not crash the worker with EPIPE.
+    child.stdin.on("error", () => {});
     if (options.input !== undefined) child.stdin.end(options.input);
     else child.stdin.end();
     const out: string[] = [];
@@ -54,7 +73,7 @@ export function runProcess(
     const timer = options.timeoutMs
       ? setTimeout(() => {
           timedOut = true;
-          child.kill("SIGKILL");
+          killTree(child);
         }, options.timeoutMs)
       : null;
     child.stdout.on("data", (d: Buffer) => capture(out, outSize, d));

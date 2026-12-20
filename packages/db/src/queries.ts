@@ -258,6 +258,31 @@ export async function listAttemptsForRun(db: Db, runId: string) {
   return rows.map((r) => r.attempt);
 }
 
+/** Tests Saboteur merged into a PR on earlier nights, to be re-run when the PR gets new commits (docs/04 4.5). */
+export async function listEarlierMergedPrTests(db: Db, repositoryId: string, prNumber: number, excludeRunId: string) {
+  return db
+    .select({ test: s.tests, service: s.services })
+    .from(s.tests)
+    .innerJoin(s.services, eq(s.tests.serviceId, s.services.id))
+    .innerJoin(s.targets, eq(s.tests.targetId, s.targets.id))
+    .innerJoin(s.runs, eq(s.targets.runId, s.runs.id))
+    .where(
+      and(
+        eq(s.runs.repositoryId, repositoryId),
+        eq(s.targets.kind, "pr"),
+        eq(s.targets.prNumber, prNumber),
+        eq(s.tests.state, "merged"),
+        sql`${s.runs.id} <> ${excludeRunId}`,
+      ),
+    )
+    .orderBy(asc(s.tests.createdAt));
+}
+
+/** After a crash the real test files may be gone: merged tests of an unfinished target merge again. */
+export async function resetMergedTests(db: Db, targetId: string) {
+  await db.update(s.tests).set({ state: "workbench", mergedInto: null }).where(and(eq(s.tests.targetId, targetId), eq(s.tests.state, "merged")));
+}
+
 // ---- analyses, comments, verdicts ------------------------------------------------------------
 
 export async function insertAnalysis(db: Db, values: Insert<typeof s.analyses>) {

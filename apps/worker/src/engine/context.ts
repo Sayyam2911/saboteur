@@ -18,6 +18,8 @@ export interface TargetContext {
   repositoryId: string;
   targetId: string;
   targetKind: "main" | "pr";
+  /** The PR's number when `targetKind` is `pr`. */
+  prNumber?: number | null;
   /** Lines the run may plant bugs in; null means every line (main's first run). */
   changedLines: ChangedLines | null;
   settings: RepoSettings;

@@ -1,0 +1,102 @@
+import * as Q from "@saboteur/db";
+import type { SonarClient } from "../sonar/client.ts";
+import type { TargetContext } from "./context.ts";
+import { mergeTarget, type MergeOutcome } from "./merge.ts";
+import { publishTarget, type PublishInput, type PublishResult } from "./publish.ts";
+import { recoverInterruptedWork, runCategory, updateCatchRates } from "./rounds.ts";
+import { finalSonarCheck, sonarCheckService, type FinalSonarResult } from "./sonar-check.ts";
+import { restoreWorkbench } from "./workbench.ts";
+
+export interface TargetOptions {
+  sonar: SonarClient;
+  /** Everything the push needs; `kind` and `startSha` say which target this is. */
+  publish: PublishInput;
+}
+
+export type TargetOutcome =
+  | { status: "baseline_failed"; reason: string }
+  | {
+      status: "finished";
+      /** False when the run went to wrap-up before every job was worked. */
+      complete: boolean;
+      merges: MergeOutcome[];
+      publish: PublishResult;
+      finalSonar: FinalSonarResult;
+    };
+
+const FINISHED_TARGET = ["pushed", "done", "skipped", "baseline_failed"];
+
+async function installDependencies(ctx: TargetContext): Promise<void> {
+  const res = await ctx.executor.exec("npm install --no-audit --no-fund", { cwd: ctx.root, timeoutMs: 20 * 60_000 });
+  if (res.code !== 0) throw new Error(`npm install failed: ${(res.stderr || res.stdout).slice(-400)}`);
+}
+
+/**
+ * One target from start to finish (docs/02-architecture.md "A night"): baseline, scan and rounds
+ * by category with a SonarQube check after each service, wrap-up, merge, final SonarQube check,
+ * and one commit pushed. Every step saves to the database first, so running it again after a
+ * crash carries on where it stopped.
+ */
+export async function runTarget(ctx: TargetContext, options: TargetOptions): Promise<TargetOutcome> {
+  const { db, recorder } = ctx;
+  const [row] = (await Q.listTargets(db, ctx.runId)).filter((t) => t.id === ctx.targetId);
+  if (row && FINISHED_TARGET.includes(row.status)) {
+    throw new Error(`target ${ctx.targetId} is already ${row.status}`);
+  }
+  await recorder.event("target.started", { targetId: ctx.targetId, kind: ctx.targetKind });
+
+  // A kill mid-check can leave a planted bug in a tracked file: put every one back first.
+  await ctx.git.restoreTracked();
+  await installDependencies(ctx);
+
+  const baseline = await ctx.executor.exec(ctx.testCommand, { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+  if (baseline.code !== 0) {
+    const reason = "the existing tests fail before Saboteur changed anything";
+    await Q.updateTarget(db, ctx.targetId, { status: "baseline_failed", skipReason: reason });
+    await recorder.event("baseline.failed", { targetId: ctx.targetId, output: (baseline.stderr || baseline.stdout).slice(-600) });
+    return { status: "baseline_failed", reason };
+  }
+  await recorder.event("baseline.passed", { targetId: ctx.targetId });
+
+  await Q.updateTarget(db, ctx.targetId, { status: "working" });
+  await recoverInterruptedWork(ctx);
+
+  let complete = true;
+  for (const { category, pattern } of ctx.settings.categories) {
+    const result = await runCategory(ctx, category, pattern, {
+      onServiceDone: async (c, service) => void (await sonarCheckService(c, options.sonar, service)),
+    });
+    if (result === "stopped") {
+      complete = false;
+      break;
+    }
+  }
+
+  // Wrap-up. After a stop or the time limit, services not yet checked get their check now.
+  if (!complete) await recorder.event("target.wrapup", { targetId: ctx.targetId });
+  for (const service of await Q.listServices(db, ctx.targetId)) {
+    if (service.sonarStatus !== "pending") continue;
+    if ((await Q.listTests(db, { serviceId: service.id, states: ["workbench"] })).length === 0) continue;
+    await sonarCheckService(ctx, options.sonar, service);
+  }
+  await updateCatchRates(ctx);
+
+  await Q.updateTarget(db, ctx.targetId, { status: "merging" });
+  for (const service of await Q.listServices(db, ctx.targetId)) await restoreWorkbench(db, ctx.root, service);
+  const merges = await mergeTarget(ctx);
+  const finalSonar = await finalSonarCheck(ctx, options.sonar, merges);
+
+  const publish = await publishTarget(ctx, options.publish);
+  const pushed = publish.status === "pushed";
+  await Q.updateTarget(db, ctx.targetId, {
+    status: pushed ? "pushed" : "done",
+    skipReason:
+      publish.status === "conflict"
+        ? "the PR branch changed while Saboteur worked; the new tests were left unmerged"
+        : publish.status === "push_failed"
+          ? "the push failed; the commit is kept for a retry"
+          : null,
+  });
+  await recorder.event("target.done", { targetId: ctx.targetId, complete, publish: publish.status });
+  return { status: "finished", complete, merges, publish, finalSonar };
+}

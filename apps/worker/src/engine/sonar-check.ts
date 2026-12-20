@@ -1,8 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as Q from "@saboteur/db";
 import { MAX_TRIES, type JsonValue, type SonarStatus } from "@saboteur/shared";
 import { AiOutputError } from "../ai/client.ts";
+import { shQuote } from "../exec/executor.ts";
 import { INSTRUCTIONS, buildSonarFixPack } from "../ai/prompts.ts";
 import { judgeTest, snapshotTree } from "../judge/judge.ts";
 import { testsOf } from "../judge/static.ts";
@@ -60,6 +61,57 @@ export async function analyseWithRetry(
     }
   }
   return null;
+}
+
+export type FinalSonarResult = "checked" | "unavailable";
+
+/**
+ * The final check on the finished branch, after the merge and before the commit (ADR-0007).
+ * Only issues inside tests Saboteur merged count (docs/03-engine.md 3.7 step 6). A merged test
+ * that SonarQube still flags is taken out of the real test file and shown as unmerged. If
+ * SonarQube is down, the run pushes without this check and the report says so (docs/06 6.5).
+ */
+export async function finalSonarCheck(
+  ctx: TargetContext,
+  sonar: SonarClient,
+  merges: { file: string; merged: string[]; unmerged: string[] }[],
+): Promise<FinalSonarResult> {
+  const withTests = merges.filter((m) => m.merged.length > 0);
+  if (withTests.length === 0) return "checked";
+  const found = await analyseWithRetry(
+    ctx,
+    sonar,
+    withTests.map((m) => m.file),
+  );
+  if (!found) {
+    await ctx.recorder.event("sonar.final_skipped", { reason: "SonarQube unavailable" });
+    return "unavailable";
+  }
+  const rows = await Q.listTests(ctx.db, { targetId: ctx.targetId, states: ["merged"] });
+  for (const m of withTests) {
+    const path = join(ctx.root, m.file);
+    const content = await readIfExists(path);
+    const flagged = matchIssuesToTests(m.file, content, found.get(m.file) ?? []).filter((f) => m.merged.includes(f.testName));
+    if (flagged.length === 0) continue;
+    let next = content;
+    for (const f of flagged) next = removeTestFromSource(m.file, next, f.testName);
+    const tracked = (await ctx.git.tryRun(`cat-file -e ${shQuote(`HEAD:${m.file}`)}`)).code === 0;
+    if (!tracked && testsOf(m.file, next).length === 0) {
+      await rm(path, { force: true });
+      await ctx.git.tryRun(`rm -q --cached --ignore-unmatch -- ${shQuote(m.file)}`);
+    } else {
+      await writeFile(path, next, "utf8");
+      await ctx.git.add([m.file]);
+    }
+    for (const f of flagged) {
+      const row = rows.find((r) => r.name === f.testName && r.mergedInto === m.file);
+      if (row) await Q.updateTest(ctx.db, row.id, { state: "unmerged", mergedInto: null, sonarIssues: f.issues as unknown as JsonValue });
+      m.merged = m.merged.filter((n) => n !== f.testName);
+      m.unmerged = [...m.unmerged, f.testName];
+      await ctx.recorder.event("test.unmerged", { file: m.file, test: f.testName, reason: "final sonar check" });
+    }
+  }
+  return "checked";
 }
 
 /** One fix try for one flagged test: take it out, ask Tirion for a corrected one, run the Judge. */

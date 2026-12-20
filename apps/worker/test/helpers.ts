@@ -28,6 +28,8 @@ export class SimExecutor implements Executor {
   testCalls: string[] = [];
   /** Override to script exit codes; defaults to a faithful simulation. */
   script: ((cmd: string, src: string, workbench: string, call: number) => number) | null = null;
+  /** More files whose content counts as part of "the tests" in `script` (e.g. a real spec file). */
+  extraFiles: string[] = [];
   /** Answers `npx stryker run` by writing a report; set by tests that scan. */
   onStryker: (() => Promise<void>) | null = null;
   private readonly root: string;
@@ -52,6 +54,13 @@ export class SimExecutor implements Executor {
       workbench = await readFile(join(this.root, this.workbenchPath), "utf8");
     } catch {
       // none yet
+    }
+    for (const rel of this.extraFiles) {
+      try {
+        workbench += `\n${await readFile(join(this.root, rel), "utf8")}`;
+      } catch {
+        // not written yet
+      }
     }
     const code = this.script
       ? this.script(command, src, workbench, this.testCalls.length)

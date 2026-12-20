@@ -38,7 +38,7 @@ export default async function PastRuns() {
                 {r.skyline?.length ? (
                   <Skyline services={r.skyline} width={264} height={84} label={`${r.skyline.length} services`} />
                 ) : (
-                  <div className="mono" style={{ height: 86, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, color: "#6A7497" }}>
+                  <div className="mono" style={{ height: 86, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, color: "#747EA2" }}>
                     {r.hasReport ? "nothing scanned" : "no report"}
                   </div>
                 )}
@@ -62,7 +62,7 @@ export default async function PastRuns() {
                       {h.after}
                       <span style={{ fontSize: "0.4em", color: "#5B6178" }}>%</span>
                     </div>
-                    <div className="hand" style={{ fontSize: 24, color: h.before !== null && h.after > h.before ? "#2448C9" : "#8A8578" }}>
+                    <div className="hand" style={{ fontSize: 24, color: h.before !== null && h.after > h.before ? "#2448C9" : "#716C60" }}>
                       {h.before !== null ? (h.after > h.before ? `up from ${h.before}%` : `was ${h.before}%`) : "caught"}
                     </div>
                   </>

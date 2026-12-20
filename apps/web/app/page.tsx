@@ -108,7 +108,7 @@ export default async function Landing() {
       <section className="manifesto">
         <span style={{ color: "#E9ECF6" }}>Coverage says the line ran.</span>
         <span style={{ color: "#A7B0CC" }}>It never says anyone checked.</span>
-        <span style={{ color: "#6A7497" }}>So at 1:00 AM, we change one thing</span>
+        <span style={{ color: "#747EA2" }}>So at 1:00 AM, we change one thing</span>
         <span style={{ color: "#7A84A6" }}>and wait to see who notices.</span>
       </section>
 

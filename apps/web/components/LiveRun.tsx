@@ -111,7 +111,7 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
                   {job.checks.map((c) => (
                     <div key={c.check} className={`check ${c.state}`}>
                       <i aria-hidden="true" />
-                      <span style={{ color: c.state === "waiting" ? "#6A7497" : "#E9ECF6" }}>{c.label}</span>
+                      <span style={{ color: c.state === "waiting" ? "#747EA2" : "#E9ECF6" }}>{c.label}</span>
                       <span className="sr-only">{c.state}</span>
                     </div>
                   ))}
@@ -129,7 +129,7 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
             <ul className="events" aria-live="polite">
               {events.map((e) => (
                 <li key={e.id} className={e.tone}>
-                  <span style={{ color: "#6A7497" }}>{clock(e.at, timeZone)}</span>
+                  <span style={{ color: "#747EA2" }}>{clock(e.at, timeZone)}</span>
                   <span>{e.text}</span>
                 </li>
               ))}

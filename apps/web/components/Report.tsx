@@ -401,9 +401,9 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
                       <span className="a grow" style={{ ...d(700 + i * 110), width: `${shown}%`, background: strong ? "#2448C9" : "#5A6FB8" }} />
                     </span>
                     <span className="mono" style={{ fontSize: 16, textAlign: "right" }}>
-                      <span style={{ color: "#8A8578" }}>{v.before}</span> → <b>{shown}%</b>
+                      <span style={{ color: "#716C60" }}>{v.before}</span> → <b>{shown}%</b>
                     </span>
-                    <span className="hand pop" style={{ ...d(1500 + i * 110, "-5deg"), fontSize: 27, color: strong ? "#2448C9" : "#8A8578" }}>
+                    <span className="hand pop" style={{ ...d(1500 + i * 110, "-5deg"), fontSize: 27, color: strong ? "#2448C9" : "#716C60" }}>
                       {after && v.gain > 0 ? `+${v.gain}` : ""}
                     </span>
                   </button>
@@ -544,7 +544,7 @@ export function Report({ view, city, nextShift, demo = false }: Props) {
               </div>
             ))}
           </div>
-          <div className="mono" style={{ marginTop: 22, display: "flex", justifyContent: "space-between", fontSize: 13, color: "#8A8578" }}>
+          <div className="mono" style={{ marginTop: 22, display: "flex", justifyContent: "space-between", fontSize: 13, color: "#716C60" }}>
             {view.clockMarks.map((c, i) => (
               <span key={i}>{c}</span>
             ))}

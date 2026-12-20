@@ -1,3 +1,4 @@
+import Link from "next/link";
 import * as Q from "@saboteur/db";
 import { resolveSettings, type Report as ReportData } from "@saboteur/shared";
 import { AppHeader } from "@/components/AppHeader.tsx";
@@ -30,31 +31,35 @@ export default async function Dashboard() {
     return (
       <>
         <AppHeader day />
-        <div className="wrap row" style={{ justifyContent: "flex-end" }}>
-          <CommandButton type="run_now" label="Run now" className="btn btn-sm btn-ink" />
-        </div>
-        <Report view={buildReportView(report, settings.timezone)} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} />
+        <main>
+          <div className="wrap row" style={{ justifyContent: "flex-end" }}>
+            <CommandButton type="run_now" label="Run now" className="btn btn-sm btn-ink" />
+          </div>
+          <Report view={buildReportView(report, settings.timezone)} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} />
+        </main>
       </>
     );
   }
 
   return (
-    <AppHeader
-      eyebrow={`${repo.owner}/${repo.name}`.toUpperCase()}
-      title={
-        <>
-          The first night
-          <br />
-          <span style={{ color: "#FF9A55" }}>hasn&apos;t happened yet.</span>
-        </>
-      }
-      lede={`Saboteur starts at ${settings.nightlyStart} (${settings.timezone}). The first run scans all of main, so it takes the longest. Or start one now.`}
-      note={snapshot.worker.up ? "the worker is awake and waiting" : "the worker isn't running yet"}
-    >
-      <CommandButton type="run_now" label="Run now" className="btn btn-orange" />
-      <a href="/sample" className="btn btn-ghost-night">
-        See a sample morning
-      </a>
-    </AppHeader>
+    <main>
+      <AppHeader
+        eyebrow={`${repo.owner}/${repo.name}`.toUpperCase()}
+        title={
+          <>
+            The first night
+            <br />
+            <span style={{ color: "#FF9A55" }}>hasn&apos;t happened yet.</span>
+          </>
+        }
+        lede={`Saboteur starts at ${settings.nightlyStart} (${settings.timezone}). The first run scans all of main, so it takes the longest. Or start one now.`}
+        note={snapshot.worker.up ? "the worker is awake and waiting" : "the worker isn't running yet"}
+      >
+        <CommandButton type="run_now" label="Run now" className="btn btn-orange" />
+        <Link href="/sample" className="btn btn-ghost-night">
+          See a sample morning
+        </Link>
+      </AppHeader>
+    </main>
   );
 }

@@ -77,7 +77,7 @@ button { font-family: inherit; }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; min-height: 44px; }
 .brand span { font-size: 17px; font-weight: 600; letter-spacing: .01em; }
 .navlinks { display: flex; align-items: center; gap: 30px; font-size: 14px; color: var(--muted-night); flex-wrap: wrap; }
-.navlinks a { text-decoration: none; }
+.navlinks a { text-decoration: none; display: inline-flex; align-items: center; min-height: 44px; }
 .navlinks a:hover { color: var(--text-night); }
 .navlinks form { margin: 0; }
 .hero h1 { margin: 0; display: flex; flex-direction: column; font-weight: 300; font-size: clamp(56px, 9.4vw, 148px); line-height: .95; letter-spacing: -.035em; }
@@ -121,7 +121,8 @@ button { font-family: inherit; }
 .rule span { font-size: 17px; line-height: 1.55; color: #3b4260; max-width: 420px; }
 .cta { position: relative; background: var(--ink); padding: 200px 40px 60px; overflow: hidden; }
 .cta h2 { margin: 0; font-weight: 300; font-size: clamp(64px, 13vw, 220px); letter-spacing: -.05em; line-height: .88; }
-.foot { width: 100%; margin-top: 120px; padding-top: 24px; border-top: 1px solid var(--line-night); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 13px; color: #6a7497; }
+.foot { width: 100%; margin-top: 120px; padding-top: 24px; border-top: 1px solid var(--line-night); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 13px; color: #747EA2; }
+.foot a { display: inline-flex; align-items: center; min-height: 44px; }
 
 /* ---- app shell (signed in) ------------------------------------------------------------------- */
 .topbar { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; padding-top: 24px; padding-bottom: 24px; }

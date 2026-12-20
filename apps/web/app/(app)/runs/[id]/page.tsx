@@ -34,7 +34,9 @@ export default async function RunReport({ params }: { params: Promise<{ id: stri
   return (
     <>
       <AppHeader day />
-      <Report view={buildReportView(report, settings.timezone)} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} />
+      <main>
+        <Report view={buildReportView(report, settings.timezone)} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} />
+      </main>
     </>
   );
 }

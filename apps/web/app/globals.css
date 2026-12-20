@@ -278,6 +278,7 @@ button { font-family: inherit; }
 /* ---- dashboard night band ---------------------------------------------------------------------- */
 .night-band { position: relative; overflow: hidden; background: radial-gradient(110% 90% at 80% 100%, #0d1838 0%, #04060d 60%); color: var(--text-night); }
 .night-band .page-title { font-size: clamp(48px, 7vw, 108px); }
+.lost { min-height: 100vh; }
 .band-city { opacity: .9; }
 .paper { background: var(--paper); color: var(--text-day); }
 .run-card { display: grid; grid-template-columns: 300px 1fr auto; gap: 36px; align-items: end; padding: 34px 0; border-top: 1px solid var(--paper-line); text-decoration: none; color: inherit; }

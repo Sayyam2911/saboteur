@@ -12,6 +12,7 @@ export async function listenForCommands(
   let client: pg.Client | null = null;
   let closed = false;
   let retry: NodeJS.Timeout | null = null;
+  let reconnecting = false;
 
   const connect = async (): Promise<void> => {
     if (closed) return;
@@ -29,6 +30,9 @@ export async function listenForCommands(
     try {
       await c.connect();
       await c.query("LISTEN saboteur_commands");
+      // Anything sent while the connection was down was missed: look at the queue once now.
+      if (reconnecting) onNotify();
+      reconnecting = true;
     } catch (e) {
       lost(e as Error);
     }

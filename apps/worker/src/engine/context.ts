@@ -1,0 +1,38 @@
+import type * as Q from "@saboteur/db";
+import type { RepoSettings } from "@saboteur/shared";
+import type { AiClient } from "../ai/client.ts";
+import type { Executor } from "../exec/executor.ts";
+import type { ChangedLines, Git } from "../git/git.ts";
+import type { Recorder } from "./recorder.ts";
+
+/** Everything the engine needs to work on one target (main, or one PR). */
+export interface TargetContext {
+  db: Q.Db;
+  recorder: Recorder;
+  ai: AiClient;
+  executor: Executor;
+  git: Git;
+  /** Checkout root on the host. */
+  root: string;
+  runId: string;
+  repositoryId: string;
+  targetId: string;
+  targetKind: "main" | "pr";
+  /** Lines the run may plant bugs in; null means every line (main's first run). */
+  changedLines: ChangedLines | null;
+  settings: RepoSettings;
+  testCommand: string;
+  dependencies: ReadonlySet<string>;
+  /** True once the deadline is near or "Stop run" was pressed: no new jobs start. */
+  shouldStop(): boolean;
+  sleep(ms: number): Promise<void>;
+  aiTimeoutSec: number;
+  testTimeoutMs: number;
+}
+
+/** Thrown to unwind out of the engine when `shouldStop()` turns true in the middle of a wait. */
+export class StopRequested extends Error {
+  constructor() {
+    super("stop requested");
+  }
+}

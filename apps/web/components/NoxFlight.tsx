@@ -272,7 +272,7 @@ export function NoxFlight() {
 
   return (
     <>
-      <canvas ref={canvas} className="nox-trail" aria-hidden="true" />
+      <canvas ref={canvas} className="nox-trail" />
       <div ref={flier} className="nox-flier" aria-hidden="true" />
     </>
   );

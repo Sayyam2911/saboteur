@@ -18,7 +18,16 @@ export interface DbHandle {
 }
 
 export function connect(databaseUrl: string): DbHandle {
-  const pool = new pg.Pool({ connectionString: databaseUrl, max: 8 });
+  const pool = new pg.Pool({
+    connectionString: databaseUrl,
+    max: 8,
+    // Fail a connect that hangs (Neon waking up, a network blip) instead of waiting forever;
+    // callers already retry, and the heartbeat just tries again on its next beat.
+    connectionTimeoutMillis: 15_000,
+    // Neon closes idle connections; keepalive notices a dead socket before a query lands on it.
+    keepAlive: true,
+    idleTimeoutMillis: 30_000,
+  });
   // A dropped idle connection must not crash the worker; the next query reconnects.
   pool.on("error", () => {});
   const db = drizzle(pool, { schema });

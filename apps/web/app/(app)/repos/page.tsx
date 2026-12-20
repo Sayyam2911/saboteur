@@ -36,7 +36,7 @@ export default async function ChooseRepo() {
         lede="Pick one of your public repositories. TypeScript projects tested with Jest or Vitest work best. Switching keeps the old one's history."
         note={current ? `watching ${current.name} right now` : "pick one and go to bed"}
       />
-      <main className="wrap" style={{ paddingTop: 60, paddingBottom: 160 }}>
+      <main id="content" tabIndex={-1} className="wrap" style={{ paddingTop: 60, paddingBottom: 160 }}>
         {error ? (
           <p className="note-err" role="alert">
             Couldn&apos;t list your repositories: {error}. Try again in a minute.

@@ -28,7 +28,7 @@ export default async function PastRuns() {
   return (
     <>
       <AppHeader eyebrow={`${runs.length} NIGHT${runs.length === 1 ? "" : "S"} ON THE JOB`} title="Past nights." lede="Every run, newest first. Each skyline is that night's codebase: orange windows are bugs that still slipped through by morning." note="click one to open its report" />
-      <main className="wrap" style={{ paddingTop: 30, paddingBottom: 160 }}>
+      <main id="content" tabIndex={-1} className="wrap" style={{ paddingTop: 30, paddingBottom: 160 }}>
         {runs.length === 0 ? <p className="lede">No nights yet. The first one starts at the nightly time in Settings, or with Run now on Home.</p> : null}
         {runs.map((r, i) => {
           const minutes = r.startedAt && r.endedAt ? Math.round((r.endedAt.getTime() - r.startedAt.getTime()) / 60000) : null;

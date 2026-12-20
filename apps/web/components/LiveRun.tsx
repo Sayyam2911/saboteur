@@ -58,7 +58,7 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
   const pct = counts.total ? Math.round((counts.done / counts.total) * 100) : 0;
 
   return (
-    <main style={{ background: "#04060D", color: "#E9ECF6", paddingBottom: 120 }} className="night">
+    <main id="content" tabIndex={-1} style={{ background: "#04060D", color: "#E9ECF6", paddingBottom: 120 }} className="night">
       <div className="caught-toast-slot" role="status" aria-live="polite">
         {caught ? (
           <div className="caught-toast rise">

@@ -12,7 +12,7 @@ export default async function Settings() {
   return (
     <>
       <AppHeader eyebrow={`${repo.owner}/${repo.name}`.toUpperCase()} title="House settings." lede="Saboteur fills in what it can detect. Change only what it gets wrong." note="the defaults are good for most repos" />
-      <main className="wrap" style={{ paddingTop: 60, paddingBottom: 160 }}>
+      <main id="content" tabIndex={-1} className="wrap" style={{ paddingTop: 60, paddingBottom: 160 }}>
         <SettingsForm values={settingsToForm(resolveSettings(repo.settings))} />
       </main>
     </>

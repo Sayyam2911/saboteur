@@ -351,3 +351,6 @@ button { font-family: inherit; }
 .first-night > header { min-height: 100vh; }
 .caught-toast-slot { position: fixed; left: 24px; bottom: 24px; z-index: 20; }
 .caught-toast { display: flex; align-items: center; gap: 12px; padding: 8px 22px 8px 10px; border-radius: 999px; background: #0a1020; border: 1px solid #2b3866; box-shadow: 0 20px 50px rgba(0,0,0,.45); font-size: 15px; color: var(--text-night); }
+.skip-link { position: fixed; left: 16px; top: -80px; z-index: 50; padding: 12px 18px; border-radius: 999px; background: var(--orange); color: #170a02; font-weight: 600; text-decoration: none; }
+.skip-link:focus { top: 16px; }
+main:focus { outline: none; }

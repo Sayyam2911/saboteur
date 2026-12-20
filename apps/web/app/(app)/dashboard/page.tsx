@@ -35,7 +35,7 @@ export default async function Dashboard() {
     return (
       <>
         <AppHeader day />
-        <main>
+        <main id="content" tabIndex={-1}>
           <div className="wrap row" style={{ justifyContent: "flex-end" }}>
             <CommandButton type="run_now" label="Run now" className="btn btn-sm btn-ink" />
           </div>
@@ -46,7 +46,7 @@ export default async function Dashboard() {
   }
 
   return (
-    <main className="first-night">
+    <main id="content" tabIndex={-1} className="first-night">
       <AppHeader
         nox="sleeping"
         eyebrow={`${repo.owner}/${repo.name}`.toUpperCase()}

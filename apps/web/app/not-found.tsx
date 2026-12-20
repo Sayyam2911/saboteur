@@ -12,7 +12,7 @@ const CITY = landingCity().filter((_, i) => i % 3 === 0);
 
 export default function NotFound() {
   return (
-    <main className="night night-band lost">
+    <main id="content" tabIndex={-1} className="night night-band lost">
       <City towers={CITY} size={26} plate={480} variant="night" style={{ left: "78%", top: "92%" }} className="band-city" />
       <div className="wrap topbar" style={{ position: "relative", zIndex: 2 }}>
         <Logo href="/" />

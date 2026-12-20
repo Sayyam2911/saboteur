@@ -11,7 +11,7 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
     console.error(error);
   }, [error]);
   return (
-    <main className="night night-band" style={{ minHeight: "100vh" }}>
+    <main id="content" tabIndex={-1} className="night night-band" style={{ minHeight: "100vh" }}>
       <div className="wrap" style={{ position: "relative", zIndex: 1, paddingTop: 120, paddingBottom: 140 }}>
         <div className="mono" style={{ fontSize: 14, color: "#8D97B8", letterSpacing: "0.04em" }}>
           {error.digest ? `error ${error.digest}` : "error"}

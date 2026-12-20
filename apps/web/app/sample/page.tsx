@@ -12,7 +12,7 @@ export default async function SampleReport() {
   const night = await nightShift();
   const view = buildReportView(SAMPLE_REPORT, "Asia/Kolkata");
   return (
-    <main data-shift="" className={night ? "shift-night" : undefined} style={{ background: "var(--paper)", color: "var(--text-day)", minHeight: "100vh" }}>
+    <main id="content" tabIndex={-1} data-shift="" className={night ? "shift-night" : undefined} style={{ background: "var(--paper)", color: "var(--text-day)", minHeight: "100vh" }}>
       <div className="wrap topbar">
         <div className="left">
           <Logo day />

@@ -2,6 +2,7 @@ import * as Q from "@saboteur/db";
 import { COMMIT_AUTHOR_NAME } from "@saboteur/shared";
 import { shQuote } from "../exec/executor.ts";
 import type { GitHub } from "../github/client.ts";
+import type { Git } from "../git/git.ts";
 import type { TargetContext } from "./context.ts";
 
 type TestRow = Awaited<ReturnType<typeof Q.listTests>>[number];
@@ -12,6 +13,11 @@ export interface PublishInput {
   remoteUrl: string;
   /** Auth environment for git (see `githubAuthEnv`). */
   gitEnv: Record<string, string>;
+  /**
+   * Git on the worker's own machine, used for fetch and push so the token never enters a run
+   * container (N3). Defaults to the target's git, which is right when there is no container.
+   */
+  hostGit?: Git;
   /** `noreply` address the commits are authored with (docs/08-github.md). */
   authorEmail: string;
   kind: "main" | "pr";
@@ -112,7 +118,7 @@ export async function publishTarget(ctx: TargetContext, input: PublishInput): Pr
 
   if (input.kind === "pr") {
     // Pull before pushing: the author may have pushed since we checked out (ADR-0009).
-    await withRetries(ctx, "fetch", () => git.run(`fetch -q ${shQuote(input.remoteUrl)} ${shQuote(branch)}`, undefined, input.gitEnv));
+    await withRetries(ctx, "fetch", () => (input.hostGit ?? git).run(`fetch -q ${shQuote(input.remoteUrl)} ${shQuote(branch)}`, undefined, input.gitEnv));
     const remoteHead = (await git.run("rev-parse FETCH_HEAD")).trim();
     if (remoteHead !== input.startSha && remoteHead !== headSha) {
       const rebase = await git.tryRun("rebase FETCH_HEAD");
@@ -128,7 +134,7 @@ export async function publishTarget(ctx: TargetContext, input: PublishInput): Pr
 
   try {
     await withRetries(ctx, "push", () =>
-      git.run(`push ${shQuote(input.remoteUrl)} ${shQuote(`HEAD:refs/heads/${branch}`)}`, undefined, input.gitEnv),
+      (input.hostGit ?? git).run(`push ${shQuote(input.remoteUrl)} ${shQuote(`HEAD:refs/heads/${branch}`)}`, undefined, input.gitEnv),
     );
   } catch (e) {
     // Keep the finished commit in the database so "Retry push" can send it later (docs/06 6.5).

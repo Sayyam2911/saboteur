@@ -77,20 +77,38 @@ export class LocalExecutor implements Executor {
   }
 }
 
-/** `docker exec` into a long-lived run container whose workdir is the checkout. */
+/** Map a host path under `hostRoot` to the same place under `containerRoot` (POSIX separators). */
+export function mapToContainer(hostRoot: string, containerRoot: string, path: string): string {
+  const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+  const host = norm(hostRoot);
+  const p = norm(path);
+  if (p === host) return containerRoot;
+  if (p.startsWith(`${host}/`)) return `${containerRoot}${p.slice(host.length)}`;
+  return containerRoot;
+}
+
+/**
+ * `docker exec` into a long-lived run container that has the checkout bind-mounted. The engine
+ * passes host paths as `cwd`; they are mapped into the container. Commands are wrapped in
+ * `timeout` because killing the `docker exec` client does not stop the process inside.
+ */
 export class DockerExecutor implements Executor {
   private readonly container: string;
-  private readonly workdir: string;
-  constructor(container: string, workdir: string) {
+  private readonly hostRoot: string;
+  private readonly containerRoot: string;
+  constructor(container: string, hostRoot: string, containerRoot = "/work") {
     this.container = container;
-    this.workdir = workdir;
+    this.hostRoot = hostRoot;
+    this.containerRoot = containerRoot;
   }
 
   exec(command: string, options: ExecOptions = {}): Promise<ExecResult> {
-    const args = ["exec", "-w", options.cwd ?? this.workdir];
+    const cwd = options.cwd ? mapToContainer(this.hostRoot, this.containerRoot, options.cwd) : this.containerRoot;
+    const args = ["exec", "-w", cwd];
     for (const [k, v] of Object.entries(options.env ?? {})) args.push("-e", `${k}=${v}`);
-    args.push(this.container, "sh", "-c", command);
-    return runProcess("docker", args, { timeoutMs: options.timeoutMs });
+    const inner = options.timeoutMs ? `timeout -s KILL ${Math.ceil(options.timeoutMs / 1000)} sh -c ${shQuote(command)}` : command;
+    args.push(this.container, "sh", "-c", inner);
+    return runProcess("docker", args, { timeoutMs: options.timeoutMs ? options.timeoutMs + 15_000 : undefined });
   }
 }
 

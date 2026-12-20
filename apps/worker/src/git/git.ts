@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { shQuote, type Executor, type ExecResult } from "../exec/executor.ts";
 import { COMMIT_AUTHOR_NAME } from "@saboteur/shared";
 
@@ -60,6 +63,20 @@ export interface Identity {
   email: string;
 }
 
+/**
+ * Environment that makes git send a GitHub token over HTTPS without putting it in a command
+ * line, a remote URL or an error message.
+ */
+export function githubAuthEnv(token: string): Record<string, string> {
+  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+  return {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "http.extraheader",
+    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
+    GIT_TERMINAL_PROMPT: "0",
+  };
+}
+
 /** Thin wrapper over the git CLI, run through the same executor as the tests. */
 export class Git {
   private readonly executor: Executor;
@@ -69,14 +86,14 @@ export class Git {
     this.cwd = cwd;
   }
 
-  async run(args: string, timeoutMs = 10 * 60_000): Promise<string> {
-    const res = await this.executor.exec(`git ${args}`, { cwd: this.cwd, timeoutMs });
+  async run(args: string, timeoutMs = 10 * 60_000, env?: Record<string, string>): Promise<string> {
+    const res = await this.executor.exec(`git ${args}`, { cwd: this.cwd, timeoutMs, env });
     if (res.code !== 0) throw new GitError(args, res);
     return res.stdout;
   }
 
-  async tryRun(args: string): Promise<ExecResult> {
-    return this.executor.exec(`git ${args}`, { cwd: this.cwd, timeoutMs: 10 * 60_000 });
+  async tryRun(args: string, env?: Record<string, string>): Promise<ExecResult> {
+    return this.executor.exec(`git ${args}`, { cwd: this.cwd, timeoutMs: 10 * 60_000, env });
   }
 
   async head(): Promise<string> {
@@ -108,9 +125,17 @@ export class Git {
 
   async commit(message: string, author: Identity): Promise<string> {
     const name = author.name ?? COMMIT_AUTHOR_NAME;
-    await this.run(
-      `-c user.name=${shQuote(name)} -c user.email=${shQuote(author.email)} commit -q --author=${shQuote(`${name} <${author.email}>`)} -m ${shQuote(message)}`,
-    );
+    // The message goes through a file: a multi-line `-m` is cut at the first newline by cmd.exe.
+    const dir = await mkdtemp(join(tmpdir(), "saboteur-commit-"));
+    const file = join(dir, "message.txt");
+    try {
+      await writeFile(file, message, "utf8");
+      await this.run(
+        `-c user.name=${shQuote(name)} -c user.email=${shQuote(author.email)} commit -q --author=${shQuote(`${name} <${author.email}>`)} -F ${shQuote(file)}`,
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
     return this.head();
   }
 

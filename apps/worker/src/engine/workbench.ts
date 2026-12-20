@@ -83,6 +83,32 @@ export async function restoreWorkbench(
   return content;
 }
 
+/**
+ * Take one test out of a service's workbench: its row gets `newState`, and the workbench
+ * (rebuilt from the latest live test's snapshot) no longer contains it.
+ */
+export async function dropTest(
+  db: Q.Db,
+  root: string,
+  service: { id: string; workbenchPath: string | null },
+  test: { id: string; name: string },
+  newState: "dropped" | "unmerged",
+): Promise<void> {
+  const live = await Q.listTests(db, { serviceId: service.id, states: LIVE_STATES });
+  const current = live.at(-1)?.snapshot ?? "";
+  await Q.updateTest(db, test.id, { state: newState });
+  if (!service.workbenchPath || !current) return;
+  const next = removeTestFromSource(service.workbenchPath, current, test.name);
+  const remaining = live.filter((t) => t.id !== test.id);
+  const last = remaining.at(-1);
+  if (last) {
+    await Q.updateTest(db, last.id, { snapshot: next });
+    await writeWorkbench(root, service.workbenchPath, next);
+  } else {
+    await rm(join(root, service.workbenchPath), { force: true });
+  }
+}
+
 /** Remove one test (by title) from workbench source text. */
 export function removeTestFromSource(fileName: string, source: string, testName: string): string {
   const test = testsOf(fileName, source).find((t) => t.name === testName);

@@ -245,6 +245,29 @@ export function buildProvingPack(p: {
   ].join("\n\n");
 }
 
+export function buildSonarFixPack(p: {
+  servicePath: string;
+  workbenchPath: string;
+  /** The workbench with the flagged test already taken out. */
+  workbenchContent: string;
+  testCode: string;
+  issues: { line: number; rule: string; message: string }[];
+  bug: { original: string; replacement: string } | null;
+  testCommand: string;
+}): string {
+  return [
+    `# Task\nSonarQube flagged quality issues in a test you wrote earlier. Add ONE corrected version of it back to \`${p.workbenchPath}\`. It must keep catching the same planted bug, pass on the real code, and fix every issue below. Keep the title or choose a better one. Do not change any other test.`,
+    `### SonarQube issues\n${p.issues.map((i) => `- line ${i.line} [${i.rule}] ${i.message}`).join("\n")}`,
+    p.bug ? `### The planted bug it must still catch\noriginal: \`${p.bug.original}\`\nmutated:  \`${p.bug.replacement}\` in ${p.servicePath}` : "",
+    fenced("The flagged test", p.testCode),
+    fenced(`Workbench file now: ${p.workbenchPath} (the flagged test is removed; add the corrected one)`, p.workbenchContent),
+    `### Test command\n\`${p.testCommand}\``,
+    "Answer result=TEST with the exact title of the corrected test.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 export function buildMergerPack(p: {
   servicePath: string;
   realTestFile: string;

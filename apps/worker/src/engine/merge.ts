@@ -36,7 +36,8 @@ async function revertFile(ctx: TargetContext, rel: string, existedBefore: boolea
   else await rm(join(ctx.root, rel), { force: true });
 }
 
-async function specFor(ctx: TargetContext, service: ServiceRow, mutantId: string | null): Promise<PlantSpec | null> {
+/** Where and how to plant one stored mutant in the checkout. */
+export async function specFor(ctx: TargetContext, service: ServiceRow, mutantId: string | null): Promise<PlantSpec | null> {
   if (!mutantId) return null;
   const [m] = await Q.getMutantsByIds(ctx.db, [mutantId]);
   if (!m) return null;

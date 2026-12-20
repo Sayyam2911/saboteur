@@ -55,7 +55,8 @@ function oneOf<T extends string>(env: Env, key: string, allowed: readonly T[], f
   return raw as T;
 }
 
-const opt = (env: Env, key: string): string | null => (env[key] ? (env[key] as string) : null);
+/** Optional setting; stray spaces from a pasted .env line are dropped, blank means unset. */
+const opt = (env: Env, key: string): string | null => env[key]?.trim() || null;
 
 /** An optional http(s) address, without a trailing slash; a typo fails at start, not at 3 AM. */
 function httpUrl(env: Env, key: string): string | null {

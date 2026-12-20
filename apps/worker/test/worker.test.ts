@@ -200,5 +200,7 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...base, REPORT_BASE_URL: "saboteur.example" }, "/app")).toThrow("REPORT_BASE_URL must be an http(s) address");
     expect(() => loadConfig({ ...base, SONAR_HOST_URL: "ftp://x" }, "/app")).toThrow("SONAR_HOST_URL");
     expect(loadConfig({ ...base, REPORT_BASE_URL: "https://s.example/" }, "/app").reportBaseUrl).toBe("https://s.example");
+    expect(loadConfig({ ...base, REPORT_BASE_URL: " https://s.example/ " }, "/app").reportBaseUrl).toBe("https://s.example");
+    expect(loadConfig({ ...base, REPORT_BASE_URL: "   " }, "/app").reportBaseUrl).toBeNull();
   });
 });

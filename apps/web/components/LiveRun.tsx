@@ -65,6 +65,15 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
 
   const { run, worker, job, counts, events } = snap;
 
+  // A tab left open overnight shows the catch count in its title.
+  useEffect(() => {
+    const base = document.title.replace(/^\(\d+ caught\) /, "");
+    document.title = counts.accepted > 0 ? `(${counts.accepted} caught) ${base}` : base;
+    return () => {
+      document.title = base;
+    };
+  }, [counts.accepted]);
+
   // Each time the Judge accepts a test, Nox pops up with the bug in a jar for a few seconds.
   const [caught, setCaught] = useState(0);
   const lastAccepted = useRef(counts.accepted);

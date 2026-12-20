@@ -67,7 +67,10 @@ describe("buildReport", () => {
     expect(r.bugs[0]).toMatchObject({ source: "main", summary: "A refund equal to the payment is rejected" });
     expect(r.bugs[0]?.provingTest).toContain("proves the bug");
     expect(r.skipped.noise).toBe(1);
-    expect(r.attention.parked).toEqual([{ service: "src/refund.service.ts", reason: "passes_with_bug", target: "main" }]);
+    expect(r.attention.parked).toEqual([{ jobId: expect.any(String), service: "src/refund.service.ts", reason: "passes_with_bug", target: "main" }]);
+    // The ids the dashboard buttons send back as command payloads.
+    expect(r.attention.unmerged[0]?.testId).toBe((await Q.listTests(f.ctx.db, { states: ["unmerged"] }))[0]?.id);
+    expect(r.services.flatMap((s) => s.tests).every((t) => typeof t.testId === "string")).toBe(true);
     expect(r.attention.unmerged).toEqual([expect.objectContaining({ test: "weak one", reason: "SonarQube flagged it" })]);
     expect(r.attentionCount).toBe(2);
     expect(r.services.find((s) => s.target === "main")?.tests.map((t) => t.state).sort()).toEqual(["merged", "unmerged"]);

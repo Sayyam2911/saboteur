@@ -415,7 +415,7 @@ describe("commands", () => {
     const [target] = await Q.listTargets(w.deps.db, runId);
     expect(target?.pendingPatch).toContain("Subject: [PATCH] test: strengthen 1 services");
     expect(w.gh.pulls).toHaveLength(0);
-    expect((await buildReport(w.deps.db, runId)).attention.pushFailed).toHaveLength(1);
+    expect((await buildReport(w.deps.db, runId)).attention.pushFailed).toEqual([expect.objectContaining({ targetId: target!.id })]);
 
     await rm(join(w.remote, "hooks", "pre-receive"));
     await handleCommand(commandDeps(w), cmd("retry_push", { targetId: target!.id }));

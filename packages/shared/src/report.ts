@@ -16,6 +16,8 @@ export interface BugCard {
 }
 
 export interface TestEntry {
+  /** For "Drop this test". */
+  testId: string;
   name: string;
   /** "`>` to `>=` (line 4)" */
   catches: string;
@@ -43,10 +45,12 @@ export interface PrChip {
 }
 
 export interface Attention {
-  parked: { service: string; reason: string; target: string }[];
-  possiblyUncatchable: { service: string; reason: string; target: string }[];
-  unmerged: { service: string; test: string; reason: string }[];
-  pushFailed: { target: string; branch: string | null }[];
+  /** `jobId` lets "Mark as fine" remember the verdict. */
+  parked: { jobId: string; service: string; reason: string; target: string }[];
+  possiblyUncatchable: { jobId: string; service: string; reason: string; target: string }[];
+  unmerged: { testId: string; service: string; test: string; reason: string }[];
+  /** `targetId` is what "Retry push" needs. */
+  pushFailed: { targetId: string; target: string; branch: string | null }[];
   baselineFailed: { target: string; reason: string | null }[];
   sonarUnavailable: string[];
 }

@@ -51,7 +51,7 @@ export async function buildReport(db: Q.Db, runId: string): Promise<Report> {
     sonarStatus: service.sonarStatus,
     tests: testRows
       .filter((t) => t.test.serviceId === service.id && ["merged", "unmerged"].includes(t.test.state))
-      .map((t) => ({ name: t.test.name, catches: catches(t.test.mutantId), state: t.test.state })),
+      .map((t) => ({ testId: t.test.id, name: t.test.name, catches: catches(t.test.mutantId), state: t.test.state })),
   }));
 
   const jobTarget = new Map(jobRows.map((j) => [j.job.id, j.target]));
@@ -90,18 +90,19 @@ export async function buildReport(db: Q.Db, runId: string): Promise<Report> {
   const attention: Attention = {
     parked: jobRows
       .filter((j) => j.job.status === "parked")
-      .map((j) => ({ service: j.service.path, reason: j.job.outcomeReason ?? "unknown", target: targetLabel(j.target.kind, j.target.prNumber) })),
+      .map((j) => ({ jobId: j.job.id, service: j.service.path, reason: j.job.outcomeReason ?? "unknown", target: targetLabel(j.target.kind, j.target.prNumber) })),
     possiblyUncatchable: jobRows
       .filter((j) => j.job.status === "possibly_uncatchable")
-      .map((j) => ({ service: j.service.path, reason: j.job.outcomeReason ?? "", target: targetLabel(j.target.kind, j.target.prNumber) })),
+      .map((j) => ({ jobId: j.job.id, service: j.service.path, reason: j.job.outcomeReason ?? "", target: targetLabel(j.target.kind, j.target.prNumber) })),
     unmerged: testRows
       .filter((t) => t.test.state === "unmerged")
       .map((t) => ({
+        testId: t.test.id,
         service: t.service.path,
         test: t.test.name,
         reason: t.test.sonarIssues ? "SonarQube flagged it" : "could not be merged into the real test file",
       })),
-    pushFailed: targets.filter((t) => t.pendingPatch).map((t) => ({ target: targetLabel(t.kind, t.prNumber), branch: t.branch })),
+    pushFailed: targets.filter((t) => t.pendingPatch).map((t) => ({ targetId: t.id, target: targetLabel(t.kind, t.prNumber), branch: t.branch })),
     baselineFailed: targets
       .filter((t) => t.status === "baseline_failed")
       .map((t) => ({ target: targetLabel(t.kind, t.prNumber), reason: t.skipReason })),

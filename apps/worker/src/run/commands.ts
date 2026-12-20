@@ -66,6 +66,21 @@ export async function handleCommand(deps: CommandDeps, cmd: Command): Promise<Co
   }
 }
 
+/**
+ * A command names rows by id; make sure they belong to the repository this command is for, so a
+ * stale or hand-made command can never act on another repository's branch.
+ */
+async function assertRunOfRepo(deps: CommandDeps, runId: string): Promise<void> {
+  const run = await Q.getRun(deps.db, runId);
+  if (run?.repositoryId !== deps.repo.id) throw new Error("that item belongs to another repository");
+}
+
+async function targetOfRepo(deps: CommandDeps, targetId: string) {
+  const target = await Q.getTarget(deps.db, targetId);
+  if (target) await assertRunOfRepo(deps, target.runId);
+  return target;
+}
+
 async function runNow(deps: CommandDeps): Promise<CommandOutcome> {
   if (await Q.findUnfinishedRun(deps.db, deps.repo.id)) throw new Error("a run is already going; it must finish or be stopped first");
   const run = await Q.createRun(deps.db, { repositoryId: deps.repo.id, trigger: "manual", status: "queued" });
@@ -87,6 +102,7 @@ async function markFine(deps: CommandDeps, payload: JsonValue): Promise<CommandO
   if (typeof obj.analysisId === "string") {
     const analysis = await Q.getAnalysis(deps.db, obj.analysisId);
     if (!analysis) throw new Error("that bug no longer exists");
+    await assertRunOfRepo(deps, analysis.runId);
     await Q.dismissAnalysis(deps.db, analysis.id);
     jobId = analysis.jobId;
   } else if (!jobId) {
@@ -94,6 +110,7 @@ async function markFine(deps: CommandDeps, payload: JsonValue): Promise<CommandO
   }
   const job = jobId ? await Q.getJob(deps.db, jobId) : null;
   if (job) {
+    await targetOfRepo(deps, job.targetId);
     for (const m of await Q.getMutantsByIds(deps.db, job.mutantIds)) {
       if (m.fingerprint) await Q.rememberVerdict(deps.db, { repositoryId: deps.repo.id, fingerprint: m.fingerprint, verdict: "marked_fine", jobId: job.id });
     }
@@ -119,7 +136,7 @@ async function commitAndPush(
 async function dropTest(deps: CommandDeps, testId: string): Promise<CommandOutcome> {
   const test = await Q.getTest(deps.db, testId);
   if (!test || test.state !== "merged" || !test.mergedInto) throw new Error("that test is not merged into a test file");
-  const target = await Q.getTarget(deps.db, test.targetId);
+  const target = await targetOfRepo(deps, test.targetId);
   if (!target?.branch) throw new Error("the branch of that test is unknown");
   const key = `cmd-drop-${test.id}`;
   const co = await deps.env.open({ key, repoUrl: deps.repoUrl, sha: `origin/${target.branch}` });
@@ -192,7 +209,7 @@ async function createPrFromUnmerged(deps: CommandDeps): Promise<CommandOutcome> 
 
 /** "Retry push": send a finished commit that failed to push, from the patch kept in the database (docs/06 6.5). */
 async function retryPush(deps: CommandDeps, targetId: string): Promise<CommandOutcome> {
-  const target = await Q.getTarget(deps.db, targetId);
+  const target = await targetOfRepo(deps, targetId);
   if (!target?.pendingPatch || !target.branch) throw new Error("there is no failed push to retry for that target");
   const key = `cmd-retry-${target.id}`;
   const base = target.kind === "main" ? deps.repo.defaultBranch : target.branch;

@@ -379,6 +379,13 @@ describe("commands", () => {
     const [m] = await Q.getMutantsByIds(w.deps.db, job!.mutantIds);
     expect((await Q.listVerdictFingerprints(w.deps.db, w.deps.repo.id)).has(m!.fingerprint!)).toBe(true);
     await expect(handleCommand(commandDeps(w), cmd("mark_bug_fine"))).rejects.toThrow("analysisId");
+
+    // A command for another repository's item is refused, whatever ids it carries.
+    const [user] = await w.deps.db.select().from(Q.schema.users);
+    const [other] = await w.deps.db.insert(Q.schema.repositories).values({ userId: user!.id, owner: "someone", name: "else" }).returning();
+    const foreign = { ...commandDeps(w), repo: other! };
+    await expect(handleCommand(foreign, cmd("mark_bug_fine", { analysisId: analysis.id }))).rejects.toThrow("another repository");
+    await expect(handleCommand(foreign, cmd("mark_bug_fine", { jobId: job!.id }))).rejects.toThrow("another repository");
   });
 
   it("drops a merged test from its branch with a new commit", async () => {

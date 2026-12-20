@@ -68,6 +68,11 @@ export async function createTarget(db: Db, values: Insert<typeof s.targets>) {
   return one(await db.insert(s.targets).values(values).returning(), "target");
 }
 
+export async function getTarget(db: Db, id: string) {
+  const [row] = await db.select().from(s.targets).where(eq(s.targets.id, id));
+  return row ?? null;
+}
+
 export async function updateTarget(db: Db, id: string, patch: Partial<Insert<typeof s.targets>>) {
   await db.update(s.targets).set(patch).where(eq(s.targets.id, id));
 }
@@ -281,6 +286,28 @@ export async function listEarlierMergedPrTests(db: Db, repositoryId: string, prN
       ),
     )
     .orderBy(asc(s.tests.createdAt));
+}
+
+/** Accepted tests that could not be merged and are not yet in a "Create PR" branch (docs/07 7.4). */
+export async function listUnmergedForRepo(db: Db, repositoryId: string) {
+  return db
+    .select({ test: s.tests, service: s.services })
+    .from(s.tests)
+    .innerJoin(s.services, eq(s.tests.serviceId, s.services.id))
+    .innerJoin(s.targets, eq(s.tests.targetId, s.targets.id))
+    .innerJoin(s.runs, eq(s.targets.runId, s.runs.id))
+    .where(and(eq(s.runs.repositoryId, repositoryId), eq(s.tests.state, "unmerged"), isNull(s.tests.mergedInto)))
+    .orderBy(asc(s.tests.createdAt), asc(s.tests.seq));
+}
+
+export async function getAnalysis(db: Db, id: string) {
+  const [row] = await db.select().from(s.analyses).where(eq(s.analyses.id, id));
+  return row ?? null;
+}
+
+/** Request a stop. The worker notices at its next check and the run goes to wrap-up. */
+export async function requestStop(db: Db, runId: string) {
+  await db.update(s.runs).set({ stopRequested: true }).where(eq(s.runs.id, runId));
 }
 
 /** After a crash the real test files may be gone: merged tests of an unfinished target merge again. */

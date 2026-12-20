@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { omegaDurableTaskStepIdempotencyKey } from "@future-agi/omega-core";
@@ -12,7 +12,8 @@ import { LocalExecutor } from "../src/exec/executor.ts";
 import type { GitHub, PullInfo } from "../src/github/client.ts";
 import type { StrykerReport } from "../src/mutants/stryker-report.ts";
 import { PostgresDurableTaskJournalStore } from "../src/omega/journal-store.ts";
-import { PR_COMMENT_MARKER } from "../src/report/report.ts";
+import { PR_COMMENT_MARKER, buildReport } from "../src/report/report.ts";
+import { handleCommand, type CommandDeps } from "../src/run/commands.ts";
 import { RunSignals, executeRun, phaseState, runPhase, type RunDeps } from "../src/run/controller.ts";
 import type { SonarClient, SonarIssue } from "../src/sonar/client.ts";
 import { GOOD_TEST, SERVICE_PATH, SRC, SimExecutor } from "./helpers.ts";
@@ -337,6 +338,93 @@ describe("executeRun", () => {
     await Q.updateRun(w.deps.db, runId, { startedAt: new Date(Date.now() - (9 * 60 + 45) * 60_000), deadlineAt: new Date(Date.now() + 15 * 60_000) });
     expect(await executeRun(w.deps, runId)).toBe("partial");
     expect(ai.calls.map((c) => c.role)).toEqual(["reporter"]);
+  });
+});
+
+function commandDeps(w: World, stops: string[] = []): CommandDeps {
+  const d = w.deps;
+  return {
+    db: d.db, gh: d.gh, env: d.env, repo: d.repo, repoUrl: d.repoUrl, gitEnv: d.gitEnv, authorEmail: d.authorEmail,
+    now: d.now, reportBaseUrl: d.reportBaseUrl, testTimeoutMs: d.testTimeoutMs, stopActiveRun: (id) => void stops.push(id),
+  };
+}
+const cmd = (type: string, payload: Record<string, string> = {}) => ({ id: "c1", type, payload });
+const branchFiles = (w: World, branch: string) => w.sh(`git ls-tree -r --name-only ${branch}`, w.remote);
+
+describe("commands", () => {
+  it("starts a run only when none is going, and stops the one that is", async () => {
+    const w = (world = await makeWorld(new FixtureAi([])));
+    const stops: string[] = [];
+    const deps = commandDeps(w, stops);
+    const { startRun } = await handleCommand(deps, cmd("run_now"));
+    expect((await Q.getRun(w.deps.db, startRun!))?.trigger).toBe("manual");
+    await expect(handleCommand(deps, cmd("run_now"))).rejects.toThrow("already going");
+    await handleCommand(deps, cmd("stop_run"));
+    expect((await Q.getRun(w.deps.db, startRun!))?.stopRequested).toBe(true);
+    expect(stops).toEqual([startRun]);
+    await Q.updateRun(w.deps.db, startRun!, { status: "stopped" });
+    await expect(handleCommand(deps, cmd("stop_run"))).rejects.toThrow("no run is going");
+    await expect(handleCommand(deps, cmd("nope"))).rejects.toThrow("unknown command");
+  });
+
+  it("marks a bug as fine: dismissed now, and its mutant is remembered for later nights", async () => {
+    const w = (world = await makeWorld(new FixtureAi([WRITER, REPORTER])));
+    const runId = await w.newRun();
+    await executeRun(w.deps, runId);
+    const [target] = await Q.listTargets(w.deps.db, runId);
+    const [job] = await Q.listJobs(w.deps.db, target!.id);
+    const analysis = await Q.insertAnalysis(w.deps.db, { runId, jobId: job!.id, source: "engine", verdict: "likely_bug", summary: "s", intentQuestion: "q?", reasoning: "r" });
+    await handleCommand(commandDeps(w), cmd("mark_bug_fine", { analysisId: analysis.id }));
+    expect((await Q.listAnalyses(w.deps.db, runId))[0]?.dismissed).toBe(true);
+    const [m] = await Q.getMutantsByIds(w.deps.db, job!.mutantIds);
+    expect((await Q.listVerdictFingerprints(w.deps.db, w.deps.repo.id)).has(m!.fingerprint!)).toBe(true);
+    await expect(handleCommand(commandDeps(w), cmd("mark_bug_fine"))).rejects.toThrow("analysisId");
+  });
+
+  it("drops a merged test from its branch with a new commit", async () => {
+    const w = (world = await makeWorld(new FixtureAi([WRITER, REPORTER])));
+    const runId = await w.newRun();
+    await executeRun(w.deps, runId);
+    const [test] = await Q.listTests(w.deps.db, { states: ["merged"] });
+    await handleCommand(commandDeps(w), cmd("drop_test", { testId: test!.id }));
+    const spec = await w.sh(`git show saboteur/2026-12-21:${SPEC}`, w.remote);
+    expect(spec).not.toContain(NAME);
+    expect(await w.sh("git log -1 --format=%s saboteur/2026-12-21", w.remote)).toBe(`test: drop "${NAME}" [saboteur]`);
+    expect((await Q.getTest(w.deps.db, test!.id))?.state).toBe("dropped");
+    await expect(handleCommand(commandDeps(w), cmd("drop_test", { testId: test!.id }))).rejects.toThrow("not merged");
+  });
+
+  it("opens a PR holding the tests that could not be merged, once", async () => {
+    const w = (world = await makeWorld(new FixtureAi([WRITER, REPORTER])));
+    const runId = await w.newRun();
+    await executeRun(w.deps, runId);
+    const [test] = await Q.listTests(w.deps.db, { states: ["merged"] });
+    await Q.updateTest(w.deps.db, test!.id, { state: "unmerged", mergedInto: null });
+    await handleCommand(commandDeps(w), cmd("create_pr_from_unmerged"));
+    expect(await branchFiles(w, "saboteur/unmerged-2026-12-21")).toContain("src/refund.service.unmerged1.spec.ts");
+    expect(w.gh.pulls.map((p) => p.head)).toContain("saboteur/unmerged-2026-12-21");
+    await expect(handleCommand(commandDeps(w), cmd("create_pr_from_unmerged"))).rejects.toThrow("no unmerged tests");
+  });
+
+  it("retries a push that failed, from the patch kept in the database", async () => {
+    const w = (world = await makeWorld(new FixtureAi([WRITER, REPORTER])));
+    // A remote that refuses every push, like a GitHub outage.
+    await writeFile(join(w.remote, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n");
+    const runId = await w.newRun();
+    await executeRun(w.deps, runId);
+    const [target] = await Q.listTargets(w.deps.db, runId);
+    expect(target?.pendingPatch).toContain("Subject: [PATCH] test: strengthen 1 services");
+    expect(w.gh.pulls).toHaveLength(0);
+    expect((await buildReport(w.deps.db, runId)).attention.pushFailed).toHaveLength(1);
+
+    await rm(join(w.remote, "hooks", "pre-receive"));
+    await handleCommand(commandDeps(w), cmd("retry_push", { targetId: target!.id }));
+    const after = (await Q.getTarget(w.deps.db, target!.id))!;
+    expect([after.status, after.pendingPatch]).toEqual(["pushed", null]);
+    expect(await branchFiles(w, "saboteur/2026-12-21")).toContain(SPEC);
+    expect(w.gh.pulls).toHaveLength(1);
+    expect(after.prUrl).toBe(w.gh.pulls[0]?.url);
+    await expect(handleCommand(commandDeps(w), cmd("retry_push", { targetId: target!.id }))).rejects.toThrow("no failed push");
   });
 });
 

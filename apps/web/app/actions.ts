@@ -38,8 +38,11 @@ export async function sendCommandAction(_prev: CommandState, form: FormData): Pr
   const { repo } = await requireRepo();
   const parsed = commandFromForm(form);
   if (!parsed.ok) return { sent: false, error: parsed.error };
-  if (parsed.command.type === "run_now" && (await Q.activeRun(db(), repo.id))) {
-    return { sent: false, error: "A run is already going." };
+  if (parsed.command.type === "run_now") {
+    if (await Q.activeRun(db(), repo.id)) return { sent: false, error: "A run is already going." };
+    // A double click (or a second tab) must not queue two runs before the worker picks the first.
+    const open = await Q.listOpenCommands(db(), repo.id);
+    if (open.some((c) => c.type === "run_now")) return { sent: false, error: "A run is already on its way." };
   }
   await Q.enqueueCommand(db(), { repositoryId: repo.id, type: parsed.command.type, payload: parsed.command.payload });
   revalidatePath("/dashboard");

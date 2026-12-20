@@ -2,6 +2,7 @@ import Link from "next/link";
 import { auth } from "@/auth.ts";
 import { City } from "@/components/City.tsx";
 import { Nox } from "@/components/Nox.tsx";
+import { signInProblem } from "@/lib/sign-in.ts";
 import { Logo } from "@/components/Logo.tsx";
 import { landingCity } from "@/lib/city.ts";
 import { signInWithGitHub } from "./actions.ts";
@@ -41,7 +42,8 @@ function Start({ signedIn, big = false }: { signedIn: boolean; big?: boolean }) 
   );
 }
 
-export default async function Landing() {
+export default async function Landing({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const problem = signInProblem((await searchParams).error);
   const session = await auth().catch(() => null);
   const signedIn = Boolean(session?.userId);
   const towers = landingCity();
@@ -72,6 +74,14 @@ export default async function Landing() {
             )}
           </div>
         </div>
+
+        {problem ? (
+          <div className="wrap" style={{ position: "relative", zIndex: 2 }}>
+            <p role="alert" className="mono" style={{ margin: 0, fontSize: 14, color: "#FF9A55" }}>
+              {problem}
+            </p>
+          </div>
+        ) : null}
 
         <div id="top" className="wrap" style={{ position: "relative", zIndex: 1, paddingTop: 40, pointerEvents: "none" }}>
           <h1>

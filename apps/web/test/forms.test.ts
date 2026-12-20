@@ -68,3 +68,12 @@ describe("small helpers", () => {
     expect(nextShiftLabel("13:30")).toBe("today, 1:30 PM.");
   });
 });
+
+describe("sign-in problems", async () => {
+  const { signInProblem } = await import("../lib/sign-in.ts");
+  it("explains a refused login and stays quiet without an error", () => {
+    expect(signInProblem(undefined)).toBeNull();
+    expect(signInProblem("AccessDenied")).toContain("only lets its owner in");
+    expect(signInProblem(["Configuration"])).toContain("try again");
+  });
+});

@@ -7,7 +7,7 @@ Read in this order:
 | 1 | [Overview and requirements](01-overview.md) | The problem, goals, non-goals, requirements, constraints, glossary |
 | 2 | [System architecture](02-architecture.md) | Components, how they talk, deployment, a night from start to finish |
 | 3 | [The engine](03-engine.md) | Scanning, rounds, jobs, Tirion, the Judge, merging, SonarQube |
-| 4 | [Pull request runs](04-pr-runs.md) | Testing open PRs, the PR reviewer agent, PR comments |
+| 4 | [Pull request runs](04-pr-runs.md) | Testing open PRs, the PR reviewer, PR comments |
 | 5 | [Data model](05-data-model.md) | PostgreSQL tables, including the job journal |
 | 6 | [Durability](06-durability.md) | Saved progress, resuming, the time limit, the kill test |
 | 7 | [Report and dashboard](07-report-and-dashboard.md) | The morning report, dashboard pages, settings, commands |

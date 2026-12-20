@@ -3,13 +3,13 @@
 ## Components
 
 ```
-                    ┌──────────────────────────── Compute Engine VM (Docker Compose) ───────────────────────────┐
+                    ┌──────────────────────────── Compute Engine VM (Docker Compose) ────────────────────────────┐
                     │                                                                                            │
  Browser ──HTTPS──▶ │  web (Next.js)                         worker (Node)                                       │
                     │  - pages + dashboard                   - scheduler (nightly start)                         │
                     │  - API routes / server actions         - command poller                                    │
-                    │  - GitHub OAuth (Auth.js)              - Omega: run controller + agents                    │
-                    │        │                                   (Tirion, Bug Analyst, PR reviewer, Reporter)    │
+                    │  - GitHub OAuth (Auth.js)              - Omega: durable run controller                     │
+                    │        │                               - Tirion sessions, one per role                     │
                     │        │                               - Judge (plain code)                                │
                     │        │                               - git + GitHub API (push, PRs, comments)            │
                     │        │                                    │                                              │
@@ -24,7 +24,7 @@
                      │ Omega durable run store                                   │
                      └────────────────────────────────────────────────────────────┘
 
- External: GitHub API · SonarQube Cloud · AI model API (Muse Ember 1.1)
+ External: GitHub API · SonarQube Cloud · AI model API (Muse Ember 1.1, used only through Tirion)
 ```
 
 | Component | Responsibility | Does not |
@@ -33,7 +33,20 @@
 | **worker** (`apps/worker`) | Everything a run does: schedule, scan, rounds, agents, Judge, merge, SonarQube, push, comment, report | Serve pages |
 | **run container** | Holds the checked-out repository and runs its install, tests and StrykerJS | Hold secrets, reach the database, push to GitHub |
 | **Neon PostgreSQL** | Single source of truth for app data and Omega's saved progress | |
-| **Omega** | Durable runs, agent sessions, resume after a crash | |
+| **Omega** | Orchestrates the night's steps, saves progress, resumes after a crash | Call AI models itself |
+| **Tirion** | **All AI work**, as separate sessions per role (see below) | Push, comment, or decide whether a test is kept |
+
+## AI roles: all Tirion
+
+Tirion is the only AI agent. Omega starts a fresh Tirion session for each piece of AI work, with role-specific instructions and permissions. See [ADR-0011](adr/0011-tirion-does-all-ai-work.md).
+
+| Role | When | Can write |
+|---|---|---|
+| Test writer | Every try of every job | The service's workbench file |
+| Bug Analyst | A job flagged `POSSIBLE_REAL_BUG` | Nothing (returns its write-up) |
+| PR reviewer | Each open PR, after its tests | Nothing (asks for a proving test from a test-writer session) |
+| Merger | End of each target | The real test files |
+| Reporter | End of the run | Nothing (returns captions and patterns) |
 
 Shared code lives in `packages/db` (tables and queries) and `packages/shared` (types such as `Job` and `Run`).
 
@@ -43,7 +56,7 @@ Shared code lives in `packages/db` (tables and queries) and `packages/shared` (t
 saboteur/
   apps/
     web/        Next.js: pages, sign-in, dashboard, API routes
-    worker/     Node: scheduler, Omega agents, StrykerJS driver, Judge, git, GitHub
+    worker/     Node: scheduler, Omega, Tirion roles, StrykerJS driver, Judge, git, GitHub
   packages/
     db/         schema, migrations, queries (used by both apps)
     shared/     shared types and constants
@@ -75,8 +88,8 @@ They never call each other. **They talk through the database.** See [ADR-0003](a
   ├─ 5. Wrap up main: merge workbench → real test files, final SonarQube check,
   │      one commit, push branch, open PR (ready for review)
   ├─ 6. For each open PR with new commits: steps 2–5 on its changed lines,
-  │      push one commit into the PR, PR reviewer agent, edit the summary comment
-  ├─ 7. Reporter agent writes captions; report saved
+  │      push one commit into the PR, PR reviewer (Tirion), edit the summary comment
+  ├─ 7. Reporter (Tirion) writes captions; report saved
   └─ 8. last_scanned_main_sha advances; run marked complete
 ```
 

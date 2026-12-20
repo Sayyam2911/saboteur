@@ -45,7 +45,7 @@ worker_heartbeats
 | status | text | `queued`, `preparing`, `working`, `wrapping_up`, `complete`, `partial`, `failed`, `stopped` |
 | started_at, ended_at, deadline_at | timestamptz | `deadline_at` = start + time limit |
 | omega_run_id | text | Link to Omega's durable run |
-| report | jsonb | Final report data and Reporter agent captions |
+| report | jsonb | Final report data and Reporter captions |
 | log_path | text | Folder in `runs/` |
 
 ### targets

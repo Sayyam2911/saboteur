@@ -21,7 +21,7 @@ Top to bottom:
 
 **Colour:** orange for poorly tested, blue for well tested, so it reads for colour-blind viewers. Every colour also has a number or label beside it.
 
-**Who writes what:** every number and chart comes straight from the database. The **Reporter agent** (Omega) only writes the short captions and picks the three patterns from the job journal, with a hard limit of one sentence each.
+**Who writes what:** every number and chart comes straight from the database. The **Reporter**, a Tirion session in the reporter role, only writes the short captions and picks the three patterns from the job journal, with a hard limit of one sentence each.
 
 **Main PR description:** a compact version of the headline and tiles, plus a link to the full report.
 

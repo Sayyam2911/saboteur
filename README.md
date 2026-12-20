@@ -12,8 +12,8 @@ Built for the WeMakeDevs **Night Shift** hackathon.
 
 | Piece | Role |
 |---|---|
-| [Omega](https://github.com/future-agi/omega) | Agent framework: runs the agents and resumes runs after a crash |
-| Tirion | Coding agent: writes the tests |
+| [Omega](https://github.com/future-agi/omega) | Orchestration: runs the night's steps and resumes after a crash |
+| Tirion | The only AI agent: writes tests, analyses possible bugs, reviews PRs, writes report captions |
 | StrykerJS | Mutation testing: plants the bugs |
 | SonarQube Cloud | Quality gate for the new tests |
 | Next.js | Website and backend (dashboard, GitHub sign-in) |

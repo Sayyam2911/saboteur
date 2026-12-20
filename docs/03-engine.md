@@ -73,7 +73,7 @@ SonarQube is not a per-test check. It runs once per service (3.7).
 
 ## 3.5 Bug Analyst
 
-An Omega agent that runs only when a job is flagged `POSSIBLE_REAL_BUG`.
+A Tirion session in the Bug Analyst role, started by Omega, that runs only when a job is flagged `POSSIBLE_REAL_BUG`.
 
 - **Gets:** the service code, Tirion's test, the real error output. Can read any file. Can't change anything.
 - **Writes:** what the code does now and what the test expects, why it thinks the code is wrong with specific lines, a confidence (likely bug, unclear, probably a bad test), and a suggested fix in words only.

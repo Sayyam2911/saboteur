@@ -12,5 +12,6 @@
 | [0008](0008-nightly-incremental-runs.md) | Nightly runs, incremental on main, changed lines only on PRs | Accepted |
 | [0009](0009-push-tests-into-prs.md) | Push tests straight into PRs; comment only on proven bugs | Accepted |
 | [0010](0010-tirion-sees-source-behaviour-only-tests.md) | Tirion sees the source; the Judge enforces behaviour-only tests | Accepted |
+| [0011](0011-tirion-does-all-ai-work.md) | Tirion does all AI work; Omega orchestrates | Accepted |
 
 All accepted by Sayyam, December 2026.

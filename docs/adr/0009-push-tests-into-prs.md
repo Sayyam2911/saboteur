@@ -13,7 +13,7 @@ The aim is full automation. Tests don't change application code, so adding them 
 - Saboteur **pushes one commit of tests straight into each open PR** branch (same repository only).
 - It keeps **one summary comment per PR**, edited each night.
 - Real bugs are **only noted**, never fixed.
-- The PR reviewer agent reports **only proven problems**: Tirion writes a test that fails on the current code, the Judge confirms it, and the Bug Analyst explains it. No unproven suspicions, no style comments.
+- The PR reviewer (a Tirion session) reports **only proven problems**: Tirion writes a test that fails on the current code, the Judge confirms it, and the Bug Analyst explains it. No unproven suspicions, no style comments.
 
 ## Options considered
 

@@ -2,8 +2,8 @@
 
 | # | Question | How we'll answer it |
 |---|---|---|
-| 1 | Do Omega and Tirion run with Muse Ember 1.1? | Try a hello-world agent with that model before building the engine |
-| 2 | How do Tirion and Omega fit together: does Tirion run as an Omega agent, or does an Omega step call Tirion? | Read both projects' docs and build the smallest example |
+| 1 | Does Tirion run with Muse Ember 1.1? | Try a hello-world agent with that model before building the engine |
+| 2 | How exactly does an Omega step start a Tirion session, pass it a role's instructions and file permissions, and read its result? | Read both projects' docs and build the smallest example |
 | 3 | How long does one SonarQube Cloud analysis take, and what are the free plan's analysis limits? | Time it on the sample project |
 | 4 | How long does one job take on average? | Time 10 jobs on the sample project; use it to pick a target project that takes 6–9 hours |
 | 5 | Which open-source project to fork as the demo target? | Choose once job timing is known |

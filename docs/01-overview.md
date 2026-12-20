@@ -12,8 +12,8 @@ Finding these gaps is mechanical. Closing them takes a person writing a test for
 2. Every night, Saboteur:
    - plants bugs in the main branch (the whole branch on the first night, only new or changed lines after that), writes a test for each bug the existing tests miss, and opens **one PR** with those tests, ready for review;
    - does the same for every **open PR**, limited to the lines that PR changed, and pushes the tests **straight into the PR** with one summary comment;
-   - runs a **PR reviewer agent** on each open PR and reports only problems it can prove with a failing test;
-   - flags **possible real bugs** in your code, with reasoning from a Bug Analyst agent, and never changes your code.
+   - runs a **PR reviewer** on each open PR and reports only problems it can prove with a failing test;
+   - flags **possible real bugs** in your code, with reasoning from a Bug Analyst, and never changes your code.
 3. In the morning, the dashboard shows a visual report of the night.
 
 ## Goals
@@ -47,7 +47,7 @@ Finding these gaps is mechanical. Closing them takes a person writing a test for
 | F7 | Accepted tests are merged into the real test files at the end of the run in one commit per branch |
 | F8 | Main gets a new PR, ready for review; open PRs get a pushed commit and one summary comment, edited each night |
 | F9 | Possible real bugs are explained by the Bug Analyst and shown in the report and PR comment |
-| F10 | The PR reviewer agent comments only on problems proven by a failing test |
+| F10 | The PR reviewer comments only on problems proven by a failing test |
 | F11 | A visual morning report on the dashboard, and a short version in the main PR description |
 | F12 | Dashboard actions: run now, stop run, drop a test, create a PR from unmerged tests, mark a bug as fine |
 
@@ -67,7 +67,7 @@ Finding these gaps is mechanical. Closing them takes a person writing a test for
 - **Deadline:** 23 December 2026, 11:59 PM IST.
 - **Team:** one person.
 - **Target projects:** TypeScript, Git, Jest or Vitest.
-- **AI model:** Sayyam plans to use Muse Ember 1.1.
+- **AI:** Tirion does all AI work (tests, bug analysis, PR review, report captions), using the Muse Ember 1.1 model. Omega orchestrates.
 
 ## Glossary
 

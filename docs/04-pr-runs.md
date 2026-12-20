@@ -17,12 +17,12 @@ Open PRs are worked on every night after main. See [ADR-0008](adr/0008-nightly-i
 4. Rounds and jobs exactly as on main ([03-engine.md](03-engine.md)).
 5. SonarQube per service, counting only issues on Saboteur's lines.
 6. Merge into the PR's real test files, final SonarQube check, **one commit pushed to the PR branch**, authored as Saboteur.
-7. PR reviewer agent (4.3).
+7. PR reviewer (4.3).
 8. Create or edit the **one summary comment** (4.4).
 
-## 4.3 PR reviewer agent
+## 4.3 PR reviewer
 
-An Omega agent that looks for logic mistakes in the PR as a whole.
+A Tirion session in the PR reviewer role, started by Omega, that looks for logic mistakes in the PR as a whole.
 
 - **Reads:** the PR's diff, title and description; surrounding code as needed (read-only); that night's missed bugs in the changed lines, which often point at logic nobody checked.
 - **When it suspects a problem:** Tirion writes a test showing it, and the Judge confirms the test **fails on the current code**. Only then is it a proven problem, and it goes to the Bug Analyst for the reasoning.

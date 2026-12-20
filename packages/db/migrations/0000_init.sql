@@ -73,6 +73,7 @@ CREATE TABLE "jobs" (
 	"tries_used" integer DEFAULT 0 NOT NULL,
 	"outcome_reason" text,
 	"uncatchable_claims" integer DEFAULT 0 NOT NULL,
+	"caught_mutant_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now()
 );
@@ -148,6 +149,7 @@ CREATE TABLE "runs" (
 	"omega_run_id" text,
 	"report" jsonb,
 	"log_path" text,
+	"stop_requested" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -161,6 +163,10 @@ CREATE TABLE "services" (
 	"caught_after" integer DEFAULT 0 NOT NULL,
 	"sonar_status" text DEFAULT 'pending' NOT NULL,
 	"sonar_tries" integer DEFAULT 0 NOT NULL,
+	"workbench_path" text,
+	"test_file_path" text,
+	"rounds_done" boolean DEFAULT false NOT NULL,
+	"scanned" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -176,6 +182,10 @@ CREATE TABLE "targets" (
 	"commit_sha" text,
 	"pr_url" text,
 	"skip_reason" text,
+	"container" text,
+	"workdir" text,
+	"pending_patch" text,
+	"category_index" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
@@ -190,6 +200,8 @@ CREATE TABLE "tests" (
 	"sonar_issues" jsonb,
 	"merged_into" text,
 	"seq" integer DEFAULT 0 NOT NULL,
+	"snapshot" text,
+	"mutant_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint

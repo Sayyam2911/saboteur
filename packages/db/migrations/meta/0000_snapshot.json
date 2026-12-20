@@ -1,5 +1,5 @@
 {
-  "id": "c867da38-cb2e-4aed-bf67-9577b42da1c5",
+  "id": "503fc0d9-fd6f-443e-8170-6fe402fbcb52",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -584,6 +584,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "caught_mutant_id": {
+          "name": "caught_mutant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -1252,6 +1258,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "stop_requested": {
+          "name": "stop_requested",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1367,6 +1380,32 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "workbench_path": {
+          "name": "workbench_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "test_file_path": {
+          "name": "test_file_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rounds_done": {
+          "name": "rounds_done",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "scanned": {
+          "name": "scanned",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -1492,6 +1531,31 @@
           "primaryKey": false,
           "notNull": false
         },
+        "container": {
+          "name": "container",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workdir": {
+          "name": "workdir",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending_patch": {
+          "name": "pending_patch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "category_index": {
+          "name": "category_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1604,6 +1668,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "snapshot": {
+          "name": "snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mutant_id": {
+          "name": "mutant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

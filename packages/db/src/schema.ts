@@ -62,6 +62,8 @@ export const runs = pgTable(
     omegaRunId: text("omega_run_id"),
     report: jsonb("report").$type<JsonValue>(),
     logPath: text("log_path"),
+    /** Set by the "Stop run" command; survives a worker restart. */
+    stopRequested: boolean("stop_requested").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [index("runs_repo_status").on(t.repositoryId, t.status)],
@@ -83,6 +85,13 @@ export const targets = pgTable(
     commitSha: text("commit_sha"),
     prUrl: text("pr_url"),
     skipReason: text("skip_reason"),
+    /** Run container name and the checkout path on the host. */
+    container: text("container"),
+    workdir: text("workdir"),
+    /** The finished commit as a patch, kept when the push failed so "Retry push" can redo it. */
+    pendingPatch: text("pending_patch"),
+    /** Which category the target is scanning or working, in settings order. */
+    categoryIndex: integer("category_index").notNull().default(0),
     createdAt: createdAt(),
   },
   (t) => [index("targets_run").on(t.runId)],
@@ -102,6 +111,13 @@ export const services = pgTable(
     caughtAfter: integer("caught_after").notNull().default(0),
     sonarStatus: text("sonar_status").notNull().default("pending"),
     sonarTries: integer("sonar_tries").notNull().default(0),
+    /** Workbench and real test file, relative to the checkout. */
+    workbenchPath: text("workbench_path"),
+    testFilePath: text("test_file_path"),
+    /** Set once the service's rounds are all done. */
+    roundsDone: boolean("rounds_done").notNull().default(false),
+    /** Set when the scan of this service finished, so a resumed run does not scan it again. */
+    scanned: boolean("scanned").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("services_target_path").on(t.targetId, t.path)],
@@ -152,6 +168,8 @@ export const jobs = pgTable(
     outcomeReason: text("outcome_reason"),
     /** Counts "uncatchable" claims so a second agreeing fresh try can confirm one. */
     uncatchableClaims: integer("uncatchable_claims").notNull().default(0),
+    /** Which mutant of a group the accepted test caught. */
+    caughtMutantId: uuid("caught_mutant_id"),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").defaultNow(),
   },
@@ -204,6 +222,10 @@ export const tests = pgTable(
     mergedInto: text("merged_into"),
     /** Order of acceptance, so the workbench rebuilds in the same order. */
     seq: integer("seq").notNull().default(0),
+    /** The whole workbench file as it was right after this test was accepted. */
+    snapshot: text("snapshot"),
+    /** The mutant this test was written to catch, for the merge check. */
+    mutantId: uuid("mutant_id"),
     createdAt: createdAt(),
   },
   (t) => [index("tests_service_state").on(t.serviceId, t.state)],

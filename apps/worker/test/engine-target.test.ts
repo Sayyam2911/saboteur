@@ -59,11 +59,11 @@ class CleanSonar implements SonarClient {
   }
 }
 
-/** Flags the `expect` line of any spec file, as if SonarQube disliked a merged test. */
+/** Flags the `expect` line of the real test file (not the workbench), as if SonarQube disliked a merged test. */
 class SpecFlagSonar implements SonarClient {
   async analyse(_root: string, files: string[]): Promise<Map<string, SonarIssue[]>> {
     return new Map(
-      files.map((f) => [f, f.endsWith(".spec.ts") ? [{ line: 5, rule: "typescript:S2699", severity: "MAJOR", message: "weak" }] : []]),
+      files.map((f) => [f, f === SPEC ? [{ line: 5, rule: "typescript:S2699", severity: "MAJOR", message: "weak" }] : []]),
     );
   }
 }
@@ -121,8 +121,8 @@ describe("runTarget", () => {
 
     const files = (await f.exec.real.exec("git ls-tree -r --name-only saboteur/2026-12-21", { cwd: remote })).stdout;
     expect(files).toContain(SPEC);
-    expect(files).not.toContain("saboteur.test.ts");
-    expect(await exists(join(f.root, "src/refund.service.saboteur.test.ts"))).toBe(false);
+    expect(files).not.toContain(".saboteur.");
+    expect(await exists(join(f.root, "src/refund.service.saboteur.spec.ts"))).toBe(false);
 
     const [target] = await Q.listTargets(f.ctx.db, f.ctx.runId);
     expect([target?.status, target?.prUrl]).toEqual(["pushed", "https://github.test/pull/1"]);

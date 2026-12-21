@@ -50,7 +50,7 @@ See [ADR-0010](adr/0010-tirion-sees-source-behaviour-only-tests.md).
 - the workbench file as it is now (earlier accepted tests)
 - on a retry: the full record of the previous try (its test, the Judge's **reason code** and matching instruction, the real error output, trimmed of repeated or very long log text)
 
-**Access:** read any file in the checkout. Write **only** the service's workbench file, `<name>.saboteur.test.ts`, next to the existing tests. Run the test command itself, to fix simple mistakes before handing over.
+**Access:** read any file in the checkout. Write **only** the service's workbench file, `<name>.saboteur.spec.ts` or `.saboteur.test.ts`, following the project's own test naming and folder so its test runner picks the file up. Run the test command itself, to fix simple mistakes before handing over.
 
 **Instructions it always gets:**
 - Write one test that passes on the real code and fails with the planted bug.

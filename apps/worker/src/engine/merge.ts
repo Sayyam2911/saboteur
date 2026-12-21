@@ -12,7 +12,7 @@ import { PlantError, withPlantedMutant, type PlantSpec } from "../mutants/plant.
 import { buildSourceMap, toOffset } from "../mutants/analyze.ts";
 import type { TargetContext } from "./context.ts";
 import { retryInfra } from "./job.ts";
-import { defaultTestFileFor, readIfExists } from "./workbench.ts";
+import { isWorkbenchFile, readIfExists, realTestFileFor } from "./workbench.ts";
 
 type ServiceRow = Awaited<ReturnType<typeof Q.listServices>>[number];
 type TestRow = Awaited<ReturnType<typeof Q.listTests>>[number];
@@ -65,7 +65,7 @@ export async function checkMerge(
   before: TreeSnapshot,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const after = await snapshotTree(ctx.root, ctx.executor);
-  const touched = changedPaths(before, after).filter((p) => p !== realFile && !p.endsWith(".saboteur.test.ts"));
+  const touched = changedPaths(before, after).filter((p) => p !== realFile && !isWorkbenchFile(p));
   if (touched.length > 0) return { ok: false, reason: `Changed files other than ${realFile}: ${touched.join(", ")}.` };
 
   const content = await readIfExists(join(ctx.root, realFile));
@@ -109,7 +109,7 @@ export async function mergeService(ctx: TargetContext, service: ServiceRow): Pro
   const live = await Q.listTests(db, { serviceId: service.id, states: ["workbench"] });
   if (live.length === 0 || !service.workbenchPath) return null;
   const existingFile = service.testFilePath && (await readIfExists(join(ctx.root, service.testFilePath))) ? service.testFilePath : null;
-  const realFile = existingFile ?? defaultTestFileFor(service.path);
+  const realFile = existingFile ?? realTestFileFor(service.workbenchPath);
   const outcome: MergeOutcome = { service: service.path, file: realFile, merged: [], unmerged: [] };
 
   const markMerged = async () => {
@@ -177,7 +177,7 @@ export async function mergeService(ctx: TargetContext, service: ServiceRow): Pro
     previousFailure = check.reason;
     // Put the real test file and any stray changes back before the next try.
     for (const rel of changedPaths(before, await snapshotTree(ctx.root, ctx.executor))) {
-      if (rel.endsWith(".saboteur.test.ts")) continue;
+      if (isWorkbenchFile(rel)) continue;
       const tracked = await ctx.git.tryRun(`ls-files --error-unmatch -- ${shQuote(rel)}`);
       if (tracked.code === 0) await ctx.git.run(`checkout -q -- ${shQuote(rel)}`);
       else await rm(join(ctx.root, rel), { force: true });

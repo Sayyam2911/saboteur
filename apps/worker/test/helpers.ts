@@ -12,7 +12,7 @@ import { Git } from "../src/git/git.ts";
 
 export const SRC = "export function canRefund(paid: number, amount: number) {\n  return amount > paid ? false : true;\n}\n";
 export const SERVICE_PATH = "src/refund.service.ts";
-export const WORKBENCH = "src/refund.service.saboteur.test.ts";
+export const WORKBENCH = "src/refund.service.saboteur.spec.ts";
 
 export const GOOD_TEST = `import { expect, it } from "vitest";
 import { canRefund } from "./refund.service";

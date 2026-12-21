@@ -82,7 +82,7 @@ Finding these gaps is mechanical. Closing them takes a person writing a test for
 | Round | One job for every service that still has missed bugs |
 | Try | One attempt by Tirion at a job. Three per job. |
 | Parked | A job set aside after three failed tries, with the reason saved |
-| Workbench file | `<service>.saboteur.test.ts`, where tests are written and checked. Never pushed. |
+| Workbench file | `<service>.saboteur.spec.ts` or `.saboteur.test.ts`, where tests are written and checked. Never pushed. |
 | Target | What a run works on: main, or one open PR |
 | Run | One night's work on the repository |
 | Job journal | The detailed record of every job, try and result, in the database |

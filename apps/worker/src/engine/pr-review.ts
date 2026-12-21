@@ -10,6 +10,7 @@ import { buildTestCommand, changedPaths, snapshotTree } from "../judge/judge.ts"
 import { checkImports, checkReadsSource, checkSyntax, checkToStringOnImports, testsOf } from "../judge/static.ts";
 import type { TargetContext } from "./context.ts";
 import { retryInfra } from "./job.ts";
+import { trackedFiles } from "./scan.ts";
 import { findExistingTestFile, readIfExists, removeTestFromSource, workbenchPathFor, writeWorkbench } from "./workbench.ts";
 
 export interface Rechecked {
@@ -131,7 +132,7 @@ type ProveOutcome = { proven: true; analysisId: string } | { proven: false; why:
  */
 export async function proveSuspicion(ctx: TargetContext, s: Suspicion): Promise<ProveOutcome> {
   const { db } = ctx;
-  const wb = workbenchPathFor(s.file, await findExistingTestFile(ctx.root, s.file));
+  const wb = workbenchPathFor(s.file, await findExistingTestFile(ctx.root, s.file), await trackedFiles(ctx));
   const wbAbs = join(ctx.root, wb);
   const before = await snapshotTree(ctx.root, ctx.executor);
   const cleanup = async () => {

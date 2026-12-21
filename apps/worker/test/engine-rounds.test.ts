@@ -9,7 +9,7 @@ import type { StrykerReport } from "../src/mutants/stryker-report.ts";
 import { makeFixture, type Fixture } from "./helpers.ts";
 
 const PATH = "src/refunds.service.ts";
-const WORKBENCH = "src/refunds.service.saboteur.test.ts";
+const WORKBENCH = "src/refunds.service.saboteur.spec.ts";
 const SOURCE = `export class Refunds {
   refund(paid: number, amount: number) {
     console.log("refunding", amount);

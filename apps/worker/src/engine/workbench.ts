@@ -19,29 +19,68 @@ function stem(servicePath: string): string {
   return basename(servicePath).replace(/\.(ts|tsx)$/, "");
 }
 
+/** Folders at the top of a repository that hold the tests, away from the code they cover. */
+const TEST_ROOTS = ["test", "tests", "__tests__", "spec"];
+const UNIT_TEST = /\.(spec|test)\.tsx?$/;
+const END_TO_END = /(^|\/)e2e\//;
+const WORKBENCH_FILE = /\.saboteur\.(spec|test)\.ts$/;
+
+/** Git patterns that keep every workbench file out of status and commits. */
+export const WORKBENCH_IGNORES = ["*.saboteur.test.ts", "*.saboteur.spec.ts"];
+
+export function isWorkbenchFile(rel: string): boolean {
+  return WORKBENCH_FILE.test(rel);
+}
+
+/** Where a tests folder may mirror the service: `test/lib/a` or `test/a` for `lib/a/x.ts`. */
+function mirroredDirs(testRoot: string, serviceDir: string): string[] {
+  const inner = serviceDir.split("/").slice(1).join("/");
+  return [posix.join(testRoot, serviceDir), posix.join(testRoot, inner)];
+}
+
 /** The service's real test file, if the project has one next to it or in a tests folder. */
 export async function findExistingTestFile(root: string, servicePath: string): Promise<string | null> {
   const dir = posix.dirname(servicePath);
   const name = stem(servicePath);
-  const candidates: string[] = [];
-  for (const base of [dir, posix.join(dir, "__tests__"), posix.join(dir, "tests"), "test", "tests", "__tests__"]) {
-    for (const suffix of TEST_SUFFIXES) candidates.push(posix.join(base, `${name}${suffix}`));
-  }
-  for (const rel of candidates) {
-    if (await exists(join(root, rel))) return rel;
+  const dirs = [dir, posix.join(dir, "__tests__"), posix.join(dir, "tests")];
+  for (const testRoot of TEST_ROOTS) dirs.push(...mirroredDirs(testRoot, dir), testRoot);
+  for (const base of new Set(dirs)) {
+    for (const suffix of TEST_SUFFIXES) {
+      const rel = posix.join(base, `${name}${suffix}`);
+      if (await exists(join(root, rel))) return rel;
+    }
   }
   return null;
 }
 
-/** `<name>.saboteur.test.ts` next to the existing tests, or next to the service (ADR-0006). */
-export function workbenchPathFor(servicePath: string, existingTestFile: string | null): string {
-  const dir = existingTestFile ? posix.dirname(existingTestFile) : posix.dirname(servicePath);
-  return posix.join(dir, `${stem(servicePath)}.saboteur.test.ts`);
+/**
+ * `<name>.saboteur.spec.ts` (or `.test.ts`) where the project's own test runner will find it
+ * (ADR-0006): many projects only run one of the two endings, or only one folder. It follows the
+ * service's existing tests; without any, it follows how most of the project's tests are laid out.
+ */
+export function workbenchPathFor(servicePath: string, existingTestFile: string | null, projectFiles: readonly string[] = []): string {
+  if (existingTestFile) return workbenchIn(posix.dirname(existingTestFile), servicePath, endingOf(existingTestFile));
+  const dir = posix.dirname(servicePath);
+  const tests = projectFiles.filter((f) => UNIT_TEST.test(f) && !END_TO_END.test(f) && !isWorkbenchFile(f));
+  const ending = tests.filter((f) => endingOf(f) === "test").length * 2 > tests.length ? "test" : "spec";
+  const testRoot = TEST_ROOTS.find((r) => tests.filter((f) => f.startsWith(`${r}/`)).length * 2 > tests.length);
+  if (!testRoot) return workbenchIn(dir, servicePath, ending);
+  const [full, inner] = mirroredDirs(testRoot, dir) as [string, string];
+  const keepsTopFolder = tests.some((f) => f.startsWith(`${testRoot}/${dir.split("/")[0]}/`));
+  return workbenchIn(keepsTopFolder ? full : inner, servicePath, ending);
 }
 
-/** The name the project would give the real test file when the service has none. */
-export function defaultTestFileFor(servicePath: string): string {
-  return posix.join(posix.dirname(servicePath), `${stem(servicePath)}.spec.ts`);
+function endingOf(testFile: string): "spec" | "test" {
+  return /\.spec\.tsx?$/.test(testFile) ? "spec" : "test";
+}
+
+function workbenchIn(dir: string, servicePath: string, ending: "spec" | "test"): string {
+  return posix.join(dir, `${stem(servicePath)}.saboteur.${ending}.ts`);
+}
+
+/** The real test file a workbench becomes when the service has none: same folder, so imports hold. */
+export function realTestFileFor(workbenchPath: string): string {
+  return workbenchPath.replace(/\.saboteur\.(spec|test)\.ts$/, ".$1.ts");
 }
 
 export async function readIfExists(path: string): Promise<string> {

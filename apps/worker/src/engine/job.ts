@@ -27,7 +27,7 @@ import { collectImports, testsOf } from "../judge/static.ts";
 import { PlantError, withPlantedMutant, type PlantSpec } from "../mutants/plant.ts";
 import { buildSourceMap, parse, toOffset } from "../mutants/analyze.ts";
 import { StopRequested, type TargetContext } from "./context.ts";
-import { dbWorkbench, readIfExists, restoreWorkbench } from "./workbench.ts";
+import { dbWorkbench, isWorkbenchFile, readIfExists, restoreWorkbench } from "./workbench.ts";
 
 type JobRow = typeof Q.schema.jobs.$inferSelect;
 type ServiceRow = typeof Q.schema.services.$inferSelect;
@@ -112,7 +112,7 @@ function judgeFailureFromRow(attempt: AttemptRow, workbenchPath: string): Previo
 async function revertStrayChanges(ctx: TargetContext, before: TreeSnapshot, workbenchPath: string): Promise<void> {
   const after = await snapshotTree(ctx.root, ctx.executor);
   for (const rel of changedPaths(before, after)) {
-    if (rel === workbenchPath || rel.endsWith(".saboteur.test.ts")) continue;
+    if (rel === workbenchPath || isWorkbenchFile(rel)) continue;
     const res = await ctx.git.tryRun(`checkout -q -- ${shQuote(rel)}`);
     if (res.code !== 0) await rm(join(ctx.root, rel), { force: true });
   }

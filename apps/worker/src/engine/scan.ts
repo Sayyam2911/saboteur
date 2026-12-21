@@ -7,10 +7,10 @@ import { inRanges, mutatePatterns } from "../git/git.ts";
 import { planJobs } from "../mutants/plan.ts";
 import { parseStrykerReport, type ScannedMutant, type StrykerReport } from "../mutants/stryker-report.ts";
 import type { TargetContext } from "./context.ts";
-import { findExistingTestFile, workbenchPathFor } from "./workbench.ts";
+import { findExistingTestFile, workbenchPathFor, WORKBENCH_IGNORES } from "./workbench.ts";
 
 const TEST_FILE = /\.(spec|test)\.tsx?$/;
-const SKIP_FILE = /(\.d\.ts$|\.saboteur\.test\.ts$|(^|\/)node_modules\/)/;
+const SKIP_FILE = /(\.d\.ts$|(^|\/)node_modules\/)/;
 
 /** Source files of one category: tracked files that match its pattern, never tests or typings. */
 export async function listCategoryFiles(ctx: TargetContext, pattern: string): Promise<string[]> {
@@ -42,7 +42,7 @@ export async function excludeSaboteurFiles(root: string): Promise<void> {
   } catch {
     // no exclude file yet
   }
-  const wanted = [".saboteur/", ".stryker-tmp/", "reports/saboteur/", "*.saboteur.test.ts"].filter((l) => !current.includes(l));
+  const wanted = [".saboteur/", ".stryker-tmp/", "reports/saboteur/", ...WORKBENCH_IGNORES].filter((l) => !current.includes(l));
   if (wanted.length > 0) {
     const { appendFile } = await import("node:fs/promises");
     await appendFile(file, `${current && !current.endsWith("\n") ? "\n" : ""}${wanted.join("\n")}\n`);
@@ -196,14 +196,19 @@ export async function scanCategory(ctx: TargetContext, category: Category, files
   return result;
 }
 
+export async function trackedFiles(ctx: TargetContext): Promise<string[]> {
+  return (await ctx.git.run("ls-files -z")).split("\0").filter(Boolean);
+}
+
 async function markServiceScanned(ctx: TargetContext, path: string, category: Category) {
   const testFile = await findExistingTestFile(ctx.root, path);
+  const workbenchPath = workbenchPathFor(path, testFile, testFile ? [] : await trackedFiles(ctx));
   const service = await Q.upsertService(ctx.db, { targetId: ctx.targetId, path, category });
   await Q.updateService(ctx.db, service.id, {
     testFilePath: testFile,
-    workbenchPath: workbenchPathFor(path, testFile),
+    workbenchPath,
   });
-  return { ...service, testFilePath: testFile, workbenchPath: workbenchPathFor(path, testFile) };
+  return { ...service, testFilePath: testFile, workbenchPath };
 }
 
 /** Resolve the test command: the setting, else `scripts.test`, else `npm test`. */

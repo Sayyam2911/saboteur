@@ -10,7 +10,7 @@ Writing new tests into existing test files makes it hard to prove no old test wa
 
 ## Decision
 
-- Tirion writes into a **workbench file** per service (`<name>.saboteur.test.ts`), where the Judge can check it easily. It is never pushed.
+- Tirion writes into a **workbench file** per service (`<name>.saboteur.spec.ts` or `.saboteur.test.ts`, matching the project's own test naming), where the Judge can check it easily. It is never pushed.
 - Each accepted test is also saved to the **database**, which is the source of truth.
 - At the end of the target's work, Tirion **merges** the tests into the real test files. A merge check confirms the suite passes, each test still catches its bug, and existing tests were only added to.
 - **One commit per branch.**

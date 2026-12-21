@@ -224,7 +224,7 @@ describe("executeRun", () => {
 
     const files = await w.sh("git ls-tree -r --name-only saboteur/2026-12-21", w.remote);
     expect(files).toContain(SPEC);
-    expect(files).not.toContain("saboteur.test.ts");
+    expect(files).not.toContain(".saboteur.");
     expect(w.gh.pulls).toHaveLength(1);
     expect(w.gh.pulls[0]?.body).toContain("Saboteur: stronger tests");
     expect(w.gh.pulls[0]?.body).toContain("[Full report](https://saboteur.test/runs/");

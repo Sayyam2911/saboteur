@@ -43,13 +43,23 @@ export function buildTirionArgs(req: AiRequest, files: { schema: string; result:
   return args;
 }
 
-function pickNumber(obj: unknown, paths: string[]): number | undefined {
-  for (const path of paths) {
-    let cur: unknown = obj;
-    for (const key of path.split(".")) cur = cur && typeof cur === "object" ? (cur as Record<string, unknown>)[key] : undefined;
-    if (typeof cur === "number" && Number.isFinite(cur)) return cur;
-  }
-  return undefined;
+/**
+ * Tokens and cost of one session, from `usage.session` in Tirion's result file. Tirion reports an
+ * estimated cost in millionths of a dollar and leaves out what it does not know.
+ */
+export function readUsage(result: Record<string, unknown>): Pick<AiResult, "tokens" | "cost"> {
+  const session = (result.usage as { session?: Record<string, unknown> } | undefined)?.session ?? {};
+  const num = (key: string): number | undefined => {
+    const v = session[key];
+    return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+  };
+  const input = num("input_tokens");
+  const output = num("output_tokens");
+  const micros = num("estimated_usd_micros");
+  return {
+    tokens: input === undefined && output === undefined ? undefined : (input ?? 0) + (output ?? 0),
+    cost: micros === undefined ? undefined : micros / 1_000_000,
+  };
 }
 
 /**
@@ -109,8 +119,7 @@ export class TirionCli implements AiClient {
       return {
         output,
         sessionId: typeof result.session_id === "string" ? result.session_id : undefined,
-        tokens: pickNumber(result, ["usage.total_tokens", "usage.tokens", "total_tokens"]),
-        cost: pickNumber(result, ["cost.total", "cost_usd", "usage.cost", "cost"]),
+        ...readUsage(result),
       };
     } finally {
       await rm(dir, { recursive: true, force: true });

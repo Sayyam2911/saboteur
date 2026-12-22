@@ -9,7 +9,7 @@ import { FixtureAi } from "../src/ai/fake.ts";
 import { INSTRUCTIONS, angleForTry, buildTestWriterPack, markMutantSpans } from "../src/ai/prompts.ts";
 import { SCHEMAS } from "../src/ai/roles.ts";
 import { validate } from "../src/ai/schema.ts";
-import { buildTirionArgs } from "../src/ai/tirion-cli.ts";
+import { buildTirionArgs, readUsage } from "../src/ai/tirion-cli.ts";
 
 const req = (over: Partial<AiRequest> = {}): AiRequest => ({
   role: "test_writer",
@@ -79,6 +79,16 @@ describe("tirion args", () => {
     expect(analyst).toContain("apply_patch");
     expect(analyst.join(" ")).toContain("--build-base-model muse-ember-1.1");
     expect(writer).toContain("--ephemeral");
+  });
+});
+
+describe("tirion usage", () => {
+  it("reads tokens and dollars from the result file's session usage", () => {
+    const usage = { session: { input_tokens: 9203, output_tokens: 99, cached_input_tokens: null, estimated_usd_micros: 14546 } };
+    expect(readUsage({ usage })).toEqual({ tokens: 9302, cost: 0.014546 });
+  });
+  it("leaves unknown usage out instead of recording zero", () => {
+    expect(readUsage({ usage: {} })).toEqual({ tokens: undefined, cost: undefined });
   });
 });
 

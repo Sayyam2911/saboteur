@@ -6,3 +6,6 @@ runs
 coverage
 .env
 .env.*
+# Tests need dev tools (vitest) the images do not install; `next build` would type-check them.
+apps/*/test
+packages/*/test

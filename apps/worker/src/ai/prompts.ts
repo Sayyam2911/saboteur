@@ -171,7 +171,7 @@ export function buildFileWriterPack(p: FileWriterPackInput): string {
   };
   const parts = [
     `# Task\nAdd one test per bug below to \`${p.workbenchPath}\`. Each passes on the real code and fails when its bug is planted.`,
-    `## The planted bugs\n${p.bugs.map(bug).join("\n\n")}`,
+    `## The planted bugs\n${p.bugs.map((b, i) => bug(b, i)).join("\n\n")}`,
     fenced(`Source: ${p.servicePath} (the bugs' places are marked)`, markBugs(p.serviceSource, p.bugs)),
   ];
   if (p.angle !== "no_existing_tests" && p.existingTestFile) {

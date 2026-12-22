@@ -1,10 +1,13 @@
 import * as Q from "@saboteur/db";
 import type { Attention, BugCard, JsonValue, PrChip, Report, ServiceTile } from "@saboteur/shared";
+import { describeBug } from "../mutants/realistic.ts";
 
 // The morning report (docs/07-report-and-dashboard.md 7.1). Every number comes straight from the
 // database; the Reporter only adds captions and patterns afterwards.
 
 export type { Attention, BugCard, PrChip, Report, ServiceTile, TestEntry } from "@saboteur/shared";
+
+const inCode = (text: string): string => `\`${text}\``;
 
 const TIMELINE_TYPES = new Set([
   "run.started",
@@ -39,7 +42,7 @@ export async function buildReport(db: Q.Db, runId: string): Promise<Report> {
   const mutants = new Map((await Q.getMutantsByIds(db, mutantIds)).map((m) => [m.id, m]));
   const catches = (id: string | null): string => {
     const m = id ? mutants.get(id) : undefined;
-    return m ? `\`${m.original}\` to \`${m.replacement}\` (line ${m.line})` : "a planted bug";
+    return m ? describeBug(m, inCode) : "a planted bug";
   };
 
   const services: ServiceTile[] = serviceRows.map(({ service, target }) => ({
@@ -271,7 +274,7 @@ export async function collectPrCommentInput(
     .filter((t) => t.test.state === "merged")
     .map((t) => {
       const m = t.test.mutantId ? mutants.get(t.test.mutantId) : undefined;
-      return { service: t.service.path, test: t.test.name, catches: m ? `\`${m.original}\` to \`${m.replacement}\`` : "a planted bug" };
+      return { service: t.service.path, test: t.test.name, catches: m ? describeBug({ ...m, line: undefined }, inCode) : "a planted bug" };
     });
   const report = await buildReport(db, runId);
   return {

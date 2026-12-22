@@ -32,7 +32,7 @@ export async function liveSnapshot(repositoryId: string, now = new Date()): Prom
           round: current.job.round,
           tryNo: current.attempt?.tryNo ?? null,
           angle: current.attempt?.angle ?? null,
-          mutants: current.mutants.map((m) => ({ line: m.line, original: m.original, replacement: m.replacement, mutator: m.mutator })),
+          mutants: current.mutants.map((m) => ({ line: m.line, original: m.original, replacement: m.replacement, mutator: m.mutator, description: m.description })),
           checks: judgeChecklist(current.attempt?.judgeResults ?? null),
           testName: current.attempt?.testName ?? null,
         }

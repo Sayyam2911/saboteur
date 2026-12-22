@@ -9,7 +9,7 @@ import {
 import * as Q from "@saboteur/db";
 import { resolveSettings, type JsonValue, type RunStatus } from "@saboteur/shared";
 import type { AiClient } from "../ai/client.ts";
-import type { TargetContext } from "../engine/context.ts";
+import type { BugPlanter, TargetContext } from "../engine/context.ts";
 import { reviewPr, recheckEarlierTests, type Rechecked } from "../engine/pr-review.ts";
 import { Recorder } from "../engine/recorder.ts";
 import { excludeSaboteurFiles, resolveTestCommand } from "../engine/scan.ts";
@@ -54,6 +54,7 @@ export interface RunDeps {
   aiTimeoutSec: number;
   testTimeoutMs: number;
   scanConcurrency: number;
+  bugPlanter: BugPlanter;
   /** Files of main worked at once, and pull requests worked at once. */
   parallelFiles: number;
   /** Recorded AI cost, in dollars, at which a run goes to wrap-up. Null: no limit. */
@@ -249,6 +250,7 @@ async function openCtx(deps: RunDeps, runId: string, plan: TargetPlan, checkout:
     aiTimeoutSec: deps.aiTimeoutSec,
     testTimeoutMs: deps.testTimeoutMs,
     scanConcurrency: deps.scanConcurrency,
+    bugPlanter: deps.bugPlanter,
   };
 }
 

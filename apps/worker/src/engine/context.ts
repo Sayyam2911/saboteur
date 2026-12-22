@@ -5,6 +5,8 @@ import type { Executor } from "../exec/executor.ts";
 import type { ChangedLines, Git } from "../git/git.ts";
 import type { Recorder } from "./recorder.ts";
 
+export type BugPlanter = "ai" | "stryker";
+
 /** Everything the engine needs to work on one target (main, or one PR). */
 export interface TargetContext {
   db: Q.Db;
@@ -30,6 +32,8 @@ export interface TargetContext {
   sleep(ms: number): Promise<void>;
   aiTimeoutSec: number;
   testTimeoutMs: number;
+  /** Who invents the bugs: the AI, or StrykerJS with its fixed list of small changes (ADR-0014). */
+  bugPlanter: BugPlanter;
   /** StrykerJS test runners at once. */
   scanConcurrency: number;
   /**

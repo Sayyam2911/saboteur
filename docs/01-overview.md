@@ -73,7 +73,7 @@ Finding these gaps is mechanical. Closing them takes a person writing a test for
 
 | Term | Meaning |
 |---|---|
-| Mutant / planted bug | A small change StrykerJS makes to a copy of the code, such as `>` to `>=` |
+| Mutant / planted bug | A realistic mistake made on purpose in a copy of the code, such as forgetting to add the shipping cost |
 | Caught / killed | At least one test fails when the bug is planted. Good. |
 | Missed / survived | Every test still passes with the bug planted. A gap. |
 | Service | One source file holding one area's logic, such as `refunds.service.ts`. Also used for the other categories, controllers and helpers. |

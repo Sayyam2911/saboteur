@@ -231,6 +231,8 @@ async function runSession(ctx: TargetContext, service: ServiceRow, bugs: readonl
         original: mutant.original,
         replacement: mutant.replacement,
         functionName: mutant.functionName,
+        description: mutant.description,
+        example: mutant.example,
         coveredBy: mutant.coveredBy,
         previous: last ? previousTry(last, wb) : undefined,
       };

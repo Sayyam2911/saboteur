@@ -87,7 +87,7 @@ They never call each other. **They talk through the database.** See [ADR-0003](a
   │
   ├─ 1. Prepare main: fetch, compute changed lines since last_scanned_main_sha (all lines on first run)
   ├─ 2. Baseline: install and run the existing tests. If they fail, stop and report.
-  ├─ 3. Scan: one StrykerJS run per category; drop noise; save missed bugs
+  ├─ 3. Plant realistic bugs file by file; save the ones the tests miss
   ├─ 4. Rounds on main: one job per service per round (see 03-engine.md)
   │      └─ after each service's last job: SonarQube check on its workbench file
   ├─ 5. Wrap up main: merge workbench → real test files, final SonarQube check,

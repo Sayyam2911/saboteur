@@ -8,6 +8,7 @@ import type { BugAnalystResult, PrReviewerResult, TestWriterResult } from "../ai
 import { shQuote, trimOutput } from "../exec/executor.ts";
 import { buildTestCommand, changedPaths, snapshotTree } from "../judge/judge.ts";
 import { checkImports, checkReadsSource, checkSyntax, checkToStringOnImports, testsOf } from "../judge/static.ts";
+import { describeBug } from "../mutants/realistic.ts";
 import type { TargetContext } from "./context.ts";
 import { retryInfra } from "./job.ts";
 import { trackedFiles } from "./scan.ts";
@@ -109,7 +110,7 @@ export async function missedBugsOf(ctx: TargetContext, limit = 40): Promise<stri
   for (const service of await Q.listServices(ctx.db, ctx.targetId)) {
     for (const m of await Q.listMutants(ctx.db, service.id)) {
       if (m.statusBefore === "killed" || m.skipReason === "noise") continue;
-      out.push(`${service.path}:${m.line} \`${m.original}\` -> \`${m.replacement}\` (${m.mutator})`);
+      out.push(`${service.path}:${m.line} ${describeBug({ ...m, line: undefined }, (t) => `\`${t}\``)} (${m.mutator})`);
       if (out.length >= limit) return out;
     }
   }

@@ -1,7 +1,12 @@
 import type { AiRole, AnalysisVerdict } from "@saboteur/shared";
+import type { ProposedBug } from "../mutants/realistic.ts";
 import type { Schema } from "./schema.ts";
 
 // ---- structured results, one per Tirion role (docs/02-architecture.md "AI roles") -------------
+
+export interface BugPlanterResult {
+  bugs: ProposedBug[];
+}
 
 export interface TestWriterResult {
   /** `TEST` means the workbench file now holds one new test. */
@@ -51,7 +56,41 @@ export interface ReporterResult {
 
 const str: Schema = { type: "string" };
 
+/** The mistakes developers make, as the report names them. */
+export const BUG_KINDS = [
+  "Wrong calculation",
+  "Missing step",
+  "Wrong order",
+  "Wrong value used",
+  "Missed case",
+  "Hidden error",
+  "Lost data",
+  "Wrong check",
+];
+
 export const SCHEMAS: Record<AiRole, Schema> = {
+  bug_planter: {
+    type: "object",
+    required: ["bugs"],
+    additionalProperties: false,
+    properties: {
+      bugs: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["line", "original", "replacement", "kind", "effect", "example"],
+          properties: {
+            line: { type: "integer" },
+            original: str,
+            replacement: str,
+            kind: { type: "string", enum: BUG_KINDS },
+            effect: str,
+            example: str,
+          },
+        },
+      },
+    },
+  },
   test_writer: {
     type: "object",
     required: ["result", "explanation"],

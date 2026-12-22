@@ -9,16 +9,15 @@ See [ADR-0012](adr/0012-mutant-selection-and-planting.md).
 1. **Baseline:** install dependencies and run the existing tests. If any fail, stop the target and say so in the report. New tests can't be judged against a broken starting point.
 2. **Which lines:** main on its first run: every line. Main later: lines added or changed since `last_scanned_main_sha`. A PR: lines the PR changed against its base.
 3. **Categories, in order:** services, then controllers, then helpers. Each is a file pattern in settings. Defaults: `src/**/*.service.ts`, `src/**/*.controller.ts`, `src/**/{helpers,utils}/**/*.ts`.
-4. **Where bugs go:** only at decisions: conditions, comparisons, `&&`, `||` and `??`. Loop conditions, text, messages, and code that runs once at import get none. Files without a decision are not scanned. See [ADR-0013](adr/0013-every-file-first.md).
-5. **Every file first, then deeper:** one pass plants bugs at the 8 most important decisions of a file, spread over its functions (an `if` first, then other true/false values, then fallbacks). Every file gets its first pass before any file gets a second. Files with the most decisions go first within a category. A PR gets one pass over its changed lines.
-   - One StrykerJS run covers up to 6 files, with `--mutate` ranges down to the column.
-   - `--testFiles`: only the tests that import the scanned files directly. Files that no test imports are scanned after those, with every test that loads them.
-   - `coverageAnalysis: "perTest"` records which existing tests cover each mutant (used in 3.3).
-   - `--ignoreStatic` skips mutants in code that runs only once at import: each would need the whole test run.
-   - Saboteur's own new tests are kept out of the scan, so the "before" rate is the project's own.
-   - The first scan failing stops the target. Later, the files of a failed run are scanned one by one and the one that fails is left out; three failed runs in a row stop the target.
-6. **Noise filter (arid code):** decisions inside logging, metrics and tracing calls, and timeout, retry and delay values, get no bugs. Settings can add more names and patterns.
-7. **What becomes a job:** at most **3 missed bugs per file and pass**, and at most **5 per PR**. One per line, spread over the functions. Of the bugs one decision allows, the clearest wins: always true or false, then a swapped operator, then a boundary moved by one. The catch rate counts every planted bug, also those that did not become a job.
+4. **Which files:** those with logic in them (calls, calculations, branches inside functions). Files of data or types are left out. Within a category, the file with the most logic goes first. See [ADR-0013](adr/0013-every-file-first.md).
+5. **Every file first, then deeper:** every file gets one pass before any file gets a second. A file gets one pass per 40 pieces of logic, at most 8. A PR gets one pass over its changed lines.
+6. **Inventing bugs:** a read-only Tirion session (bug planter) reads the file and proposes up to 5 realistic mistakes, the most harmful first. Each comes with the exact code change, what goes wrong for the user in plain words, and an example. It is told which bugs were planted before. Three files are done at once. See [ADR-0014](adr/0014-ai-plants-realistic-bugs.md).
+7. **Checking the proposals**, in plain code. Refused: a flipped operator or true/false, a change of layout or comments only, code that is not in the file, more than 20 lines, a place that already has a bug, a line the PR did not change, and code that no longer parses or type-checks. The log says why.
+8. **Asking the project's own tests:** each bug is planted and the tests that load the file are run: first those that import it directly, then the rest. Any failure means "caught". Those tests must pass without the bug first, or the file is left out. A file no test loads needs no run.
+9. **What becomes a job:** at most **3 missed bugs per file and pass**, and at most **5 per PR**. The catch rate counts every planted bug, also those that did not become a job.
+10. A file whose bugs cannot be made or checked is left out. Three batches in a row without any result stop the target.
+
+**With `BUG_PLANTER=stryker`** steps 4 to 8 use StrykerJS instead: bugs only at conditions, comparisons, `&&`, `||` and `??`, 8 places per file and pass, up to 6 files per StrykerJS run, with `coverageAnalysis: "perTest"`, `--ignoreStatic` and `--testFiles`. Logging, metrics and timing code gets no bugs. Of the bugs one decision allows, the clearest becomes the job.
 
 If time runs out, the report covers the files that were scanned.
 
@@ -38,8 +37,8 @@ See [ADR-0010](adr/0010-tirion-sees-source-behaviour-only-tests.md).
 
 **Starting pack:**
 - the service file, with each planted bug's place marked by numbered `// BUG 1 START` and `// BUG 1 END` comments (the file itself is not changed; this is only how it is shown)
-- each planted bug as **original vs mutated** code side by side (StrykerJS's `original` and `replacement`), plus file, line and mutator name
-- the names of the existing tests that run this code without noticing (from StrykerJS's per-test coverage)
+- each planted bug as **original vs mutated** code side by side, with its file and line, and what goes wrong in words with an example
+- the existing tests that run this code without noticing
 - the files the service directly imports
 - the allowed imports: the project's dependencies, Node built-ins and relative paths
 - the test command
@@ -85,7 +84,7 @@ Each reason code has a fixed retry instruction, for example `forbidden_import` â
 
 SonarQube is not a per-test check (3.7).
 
-**Planting one mutant.** StrykerJS has no way to re-run a single mutant cheaply; every call pays for its own start-up and dry run. So the engine plants a mutant itself: it applies StrykerJS's saved location and replacement as a text patch to the file in the checkout, runs only the workbench file (or only the new test), then restores the file. The "already covered" check (3.2) and Judge check 7 both work this way. If the patched file doesn't parse (it should, since StrykerJS produced it), the job is marked as an infrastructure failure, not a try.
+**Planting one mutant.** StrykerJS has no way to re-run a single mutant cheaply; every call pays for its own start-up and dry run. So the engine plants a mutant itself: it applies the bug's saved location and replacement as a text patch to the file in the checkout, runs only the workbench file (or only the new test), then restores the file. The "already covered" check (3.2) and Judge check 7 both work this way. If the patched file doesn't parse, the job is marked as an infrastructure failure, not a try.
 
 **Outcomes:**
 

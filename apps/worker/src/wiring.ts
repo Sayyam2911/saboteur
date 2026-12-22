@@ -100,6 +100,7 @@ export async function buildRunDeps(db: Q.Db, config: WorkerConfig, repo: Repo, s
     testTimeoutMs: config.testTimeoutMs,
     // The scan shares the machine with the lanes that work files.
     scanConcurrency: Math.max(1, Math.floor(Number(config.runCpus) / (config.parallelFiles > 1 ? 2 : 1)) || 1),
+    bugPlanter: config.bugPlanter,
     parallelFiles: config.parallelFiles,
     maxRunCost: config.maxRunCost,
     signals,

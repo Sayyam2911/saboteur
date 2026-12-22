@@ -1,7 +1,7 @@
 import * as Q from "@saboteur/db";
-import type { TargetContext } from "./context.ts";
+import { StopRequested, type TargetContext } from "./context.ts";
 import { runFileJobs } from "./job.ts";
-import { focusFiles, scanNextBatch } from "./scan.ts";
+import { focusFiles, scanNextBatch, type ScanOutcome } from "./scan.ts";
 
 type ServiceRow = Awaited<ReturnType<typeof Q.listServices>>[number];
 
@@ -28,7 +28,7 @@ const FILES_AHEAD = 2;
  */
 export async function runRounds(ctx: TargetContext, lanes: readonly TargetContext[], hooks: RoundHooks = {}): Promise<RoundsResult> {
   const files = await focusFiles(ctx);
-  await ctx.recorder.event("files.chosen", { files: files.length, decisions: files.reduce((n, f) => n + f.spots.length, 0) });
+  await ctx.recorder.event("files.chosen", { files: files.length, passes: files.reduce((n, f) => n + f.passes, 0) });
   const order = new Map(files.map((f, i) => [f.path, i]));
   /** The files with open bugs, the most important first. */
   const waiting = async (): Promise<ServiceRow[]> => {
@@ -52,7 +52,13 @@ export async function runRounds(ctx: TargetContext, lanes: readonly TargetContex
   const over = () => failure !== null || ctx.shouldStop();
 
   const scan = async () => {
-    const outcome = await scanNextBatch(ctx, files);
+    let outcome: ScanOutcome;
+    try {
+      outcome = await scanNextBatch(ctx, files);
+    } catch (e) {
+      if (e instanceof StopRequested) return; // the files stay unscanned for the next start
+      throw e;
+    }
     if (outcome === "done") scanDone = true;
     failedScans = outcome === "failed" ? failedScans + 1 : 0;
     if (failedScans >= MAX_FAILED_SCANS) throw new Error(`${failedScans} scans in a row failed; see the run log`);

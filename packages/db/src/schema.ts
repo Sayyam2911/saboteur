@@ -118,7 +118,7 @@ export const services = pgTable(
     roundsDone: boolean("rounds_done").notNull().default(false),
     /** Set when the scan of this service finished, so a resumed run does not scan it again. */
     scanned: boolean("scanned").notNull().default(false),
-    /** Keys of the file's pieces scanned so far (engine/pieces.ts); `scanned` is set with the last one. */
+    /** Keys of the passes over the file done so far (engine/scan.ts); `scanned` is set with the last one. */
     scannedPieces: jsonb("scanned_pieces").$type<string[]>().notNull().default([]),
     createdAt: createdAt(),
   },
@@ -144,6 +144,9 @@ export const mutants = pgTable(
     priority: integer("priority").notNull().default(0),
     coveredBy: jsonb("covered_by").$type<string[]>().notNull().default([]),
     skipReason: text("skip_reason"),
+    /** What goes wrong with the bug, in words, and an input that shows it. Only for bugs the AI invented (ADR-0014). */
+    description: text("description"),
+    example: text("example"),
     /** Name of the enclosing function, used to group no-coverage mutants (ADR-0012). */
     functionName: text("function_name"),
     fingerprint: text("fingerprint"),

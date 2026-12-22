@@ -17,7 +17,7 @@ export interface LiveSnapshot {
     round: number;
     tryNo: number | null;
     angle: string | null;
-    mutants: { line: number; original: string; replacement: string; mutator: string }[];
+    mutants: { line: number; original: string; replacement: string; mutator: string; description: string | null }[];
     checks: JudgeCheckLine[];
     testName: string | null;
   } | null;

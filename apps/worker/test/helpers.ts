@@ -154,6 +154,7 @@ export async function makeFixture(ai: AiClient, opts: FixtureOptions = {}): Prom
     aiTimeoutSec: 60,
     testTimeoutMs: 30_000,
     scanConcurrency: 2,
+    bugPlanter: "stryker",
   };
   return { ctx, exec, root, jobId: job?.id ?? "", serviceId: service?.id ?? "", close };
 }

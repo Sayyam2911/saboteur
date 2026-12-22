@@ -149,11 +149,16 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
                 </div>
                 <div style={{ marginTop: 28, display: "flex", flexDirection: "column", gap: 14 }}>
                   {job.mutants.map((m, i) => (
-                    <div key={i} className="mono" style={{ fontSize: "clamp(20px, 2.2vw, 30px)", letterSpacing: "-0.02em", lineHeight: 1.3 }}>
+                    <div key={i} className="mono" style={{ fontSize: m.description ? 15 : "clamp(20px, 2.2vw, 30px)", letterSpacing: "-0.02em", lineHeight: m.description ? 1.5 : 1.3, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                       <span style={{ fontSize: 14, color: "#8D97B8", letterSpacing: 0, display: "block", marginBottom: 8 }}>line {m.line} · {m.mutator}</span>
+                      {m.description ? (
+                        <span style={{ display: "block", marginBottom: 12, fontFamily: "var(--sans)", fontSize: "clamp(20px, 2.2vw, 28px)", lineHeight: 1.3, color: "#E9ECF6" }}>
+                          With this bug, {m.description}.
+                        </span>
+                      ) : null}
                       <span style={{ color: "#5A6690", textDecoration: "line-through" }}>{m.original}</span>
                       <span style={{ color: "#8D97B8" }}> → </span>
-                      <mark style={{ color: "#04060D", background: "#FF8A3D", padding: "0 .1em", borderRadius: ".08em" }}>{m.replacement}</mark>
+                      <mark style={{ color: "#04060D", background: "#FF8A3D", padding: "0 .1em", borderRadius: ".08em" }}>{m.replacement.trim() ? m.replacement : "(removed)"}</mark>
                     </div>
                   ))}
                 </div>

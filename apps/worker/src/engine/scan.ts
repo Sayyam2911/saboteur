@@ -5,9 +5,12 @@ import { BUGS_PER_FILE, BUGS_PER_PR, byCodeUnit, type Category, type RepoSetting
 import { shQuote } from "../exec/executor.ts";
 import { noiseContext } from "../mutants/analyze.ts";
 import { parseStrykerReport, type ScannedMutant, type StrykerReport } from "../mutants/stryker-report.ts";
-import type { TargetContext } from "./context.ts";
-import { findOwnTests } from "./own-tests.ts";
+import { StopRequested, type TargetContext } from "./context.ts";
+import { AiInfraError } from "../ai/client.ts";
+import { amountOfLogic, type RealisticBug } from "../mutants/realistic.ts";
+import { findOwnTests, findTestsThatLoad } from "./own-tests.ts";
 import { atSpot, chooseBugs, findSpots, mutatePatterns, spotsOfPass, type Spot } from "./focus.ts";
+import { askTests, inventBugs, onlyCompiling } from "./plant-bugs.ts";
 import { findExistingTestFile, workbenchPathFor, WORKBENCH_IGNORES } from "./workbench.ts";
 
 const TEST_FILE = /\.(spec|test)\.tsx?$/;
@@ -105,27 +108,42 @@ async function runStryker(ctx: TargetContext, patterns: readonly string[], testF
   return parseStrykerReport(report, ctx.settings);
 }
 
-/** Decisions of one file that get bugs planted in one pass over the code. */
+/** Decisions of one file that get StrykerJS bugs in one pass over the code. */
 export const SPOTS_PER_PASS = 8;
-/** Files scanned together, sharing StrykerJS's first test run. */
+/** Files StrykerJS scans together, sharing its first test run. */
 const FILES_PER_SCAN = 6;
+/** Files the AI invents bugs for at the same time. */
+const FILES_PER_PLANTING = 3;
+/** One pass by the AI for this much logic (calls, calculations, branches), within limits. */
+const LOGIC_PER_PASS = 40;
+const MOST_PASSES = 8;
+/** A file with less logic than this only holds data, types or a one-line helper. */
+const LEAST_LOGIC = 3;
 
-/** A source file worth scanning, with every place in it a bug could go. */
+/** A source file worth planting bugs in. */
 export interface FocusFile {
   path: string;
   category: Category;
+  /** Files with more of it go first. */
+  weight: number;
+  /** How often the file is visited before it counts as done. */
+  passes: number;
+  /** Where StrykerJS may plant; empty when the AI invents the bugs. */
   spots: Spot[];
   /** Tests that import it directly; empty when only other code's tests reach it. */
   ownTests: string[];
+  /** Every test that loads it, the closest first. Only filled in for the AI's bugs. */
+  tests: string[];
 }
 
 /**
- * The files of a target that make decisions, in the order they are worked: category by category as
- * in the settings, the file with the most decisions first. A file belongs to the first category
- * that matches it. For a PR (or a later night on main) only decisions on changed lines count.
+ * The files of a target with logic in them, in the order they are worked: category by category as
+ * in the settings, the file with the most logic first. A file belongs to the first category that
+ * matches it. For a PR (or a later night on main) only changed lines count.
  */
 export async function focusFiles(ctx: TargetContext): Promise<FocusFile[]> {
   const noise = noiseContext(ctx.settings);
+  const byAi = ctx.bugPlanter === "ai";
   const seen = new Set<string>();
   const out: FocusFile[] = [];
   for (const { category, pattern } of ctx.settings.categories) {
@@ -134,13 +152,21 @@ export async function focusFiles(ctx: TargetContext): Promise<FocusFile[]> {
       if (seen.has(path)) continue;
       seen.add(path);
       const changed = ctx.changedLines ? (ctx.changedLines.get(path) ?? []) : null;
-      const spots = findSpots(path, await readFile(join(ctx.root, path), "utf8"), noise, changed);
-      if (spots.length > 0) files.push({ path, category, spots, ownTests: [] });
+      const source = await readFile(join(ctx.root, path), "utf8");
+      const spots = byAi ? [] : findSpots(path, source, noise, changed);
+      const weight = byAi ? amountOfLogic(path, source, changed) : spots.length;
+      if (weight < (byAi && !changed ? LEAST_LOGIC : 1)) continue;
+      const passes = byAi ? Math.min(MOST_PASSES, Math.ceil(weight / LOGIC_PER_PASS)) : Math.ceil(weight / SPOTS_PER_PASS);
+      // A PR is only its changed lines, checked once.
+      files.push({ path, category, weight, passes: ctx.targetKind === "pr" ? 1 : passes, spots, ownTests: [], tests: [] });
     }
-    out.push(...files.sort((a, b) => b.spots.length - a.spots.length || byCodeUnit(a.path, b.path)));
+    out.push(...files.sort((a, b) => b.weight - a.weight || byCodeUnit(a.path, b.path)));
   }
-  const own = await findOwnTests(ctx.root, await trackedFiles(ctx), out.map((f) => f.path));
-  return out.map((f) => ({ ...f, ownTests: own.get(f.path) ?? [] }));
+  const tracked = await trackedFiles(ctx);
+  const paths = out.map((f) => f.path);
+  const own = await findOwnTests(ctx.root, tracked, paths);
+  const all = byAi ? await findTestsThatLoad(ctx.root, tracked, paths) : new Map<string, string[]>();
+  return out.map((f) => ({ ...f, ownTests: own.get(f.path) ?? [], tests: all.get(f.path) ?? [] }));
 }
 
 export type ScanOutcome = "scanned" | "failed" | "done";
@@ -150,14 +176,22 @@ const passKey = (pass: number) => `pass-${pass + 1}`;
 interface Todo {
   file: FocusFile;
   pass: number;
-  spots: Spot[];
+  serviceId: string | null;
+}
+
+/** What one pass over one file found. A file that is missing from the results failed. */
+interface PassResult {
+  bugs: (ScannedMutant & Partial<Pick<RealisticBug, "description" | "example">>)[];
+  /** The missed bugs worth a test, at most `max`. */
+  choose(missed: readonly ScannedMutant[], max: number): ScannedMutant[];
+  /** Nothing is left to find in this file. */
+  exhausted: boolean;
 }
 
 /**
- * Scan the next few files: plant bugs at each file's most important decisions, save the result,
- * and turn the best of the missed ones into jobs. Every file gets one pass before any gets a
- * second, so the night covers the whole project first and then goes deeper. Returns "done" when
- * nothing is left to scan.
+ * Plant bugs in the next few files, save which ones the project's tests miss, and turn the best of
+ * those into jobs. Every file gets one pass before any gets a second, so the night covers the whole
+ * project first and then goes deeper. Returns "done" when nothing is left.
  */
 export async function scanNextBatch(ctx: TargetContext, files: readonly FocusFile[]): Promise<ScanOutcome> {
   const { db, recorder } = ctx;
@@ -165,63 +199,100 @@ export async function scanNextBatch(ctx: TargetContext, files: readonly FocusFil
   const open: Todo[] = [];
   for (const file of files) {
     const service = services.get(file.path);
-    if (service?.scanned) continue;
-    const pass = service?.scannedPieces.length ?? 0;
-    open.push({ file, pass, spots: spotsOfPass(file.spots, pass, SPOTS_PER_PASS) });
+    if (!service?.scanned) open.push({ file, pass: service?.scannedPieces.length ?? 0, serviceId: service?.id ?? null });
   }
   if (open.length === 0) return "done";
   const pass = Math.min(...open.map((t) => t.pass));
   const now = open.filter((t) => t.pass === pass);
-  // Files with tests of their own are scanned with just those, apart from files that need every
-  // test which loads them.
+  // Files with tests of their own come apart from files that need every test which loads them.
   const tested = now.filter((t) => t.file.ownTests.length > 0);
-  const batch = (tested.length > 0 ? tested : now).slice(0, FILES_PER_SCAN);
+  const byAi = ctx.bugPlanter === "ai";
+  const batch = (tested.length > 0 && !byAi ? tested : now).slice(0, byAi ? FILES_PER_PLANTING : FILES_PER_SCAN);
 
   await recorder.event("scan.started", { category: batch[0]!.file.category, files: batch.length, pass: pass + 1 });
-  const scan = (todos: readonly Todo[]) =>
-    runStryker(
-      ctx,
-      todos.flatMap((t) => mutatePatterns(t.file.path, t.spots)),
-      [...new Set(todos.flatMap((t) => t.file.ownTests))],
-    );
-  let scanned: ScannedMutant[] = [];
-  let failed: string[] = [];
-  try {
-    scanned = await scan(batch);
-  } catch (e) {
-    // Before anything was scanned this is a setup problem. Later it is one awkward file, which must
-    // not cost the others their turn: scan them one by one and leave out the one that fails.
-    if (![...services.values()].some((s) => s.scannedPieces.length > 0)) throw e;
-    for (const todo of batch) {
-      try {
-        if (batch.length === 1) throw e;
-        scanned.push(...(await scan([todo])));
-      } catch (one) {
-        failed = [...failed, todo.file.path];
-        await recorder.event("scan.failed", { file: todo.file.path, error: (one as Error).message.slice(-600) });
-      }
-    }
-  }
+  const nothingYet = ![...services.values()].some((s) => s.scannedPieces.length > 0);
+  const results = byAi ? await plantByAi(ctx, batch) : await plantByStryker(ctx, batch, nothingYet);
 
   const counts = { mutants: 0, missed: 0, jobs: 0 };
   const remembered = await Q.listVerdictFingerprints(db, ctx.repositoryId);
   for (const todo of batch) {
     const service = await registerService(ctx, todo.file);
-    const skip = failed.includes(todo.file.path);
+    const result = results.get(todo.file.path);
     const allowed = await jobsAllowed(ctx);
     // One transaction: a kill here leaves the file unscanned, never scanned without its jobs.
     await db.transaction(async (tx) => {
       const inTx = tx as unknown as Q.Db;
-      if (!skip) await savePass(ctx, inTx, service.id, todo, scanned, remembered, allowed, counts);
+      if (result) await savePass(ctx, inTx, service.id, todo, result, remembered, allowed, counts);
       await Q.updateService(inTx, service.id, {
         scannedPieces: [...service.scannedPieces, passKey(todo.pass)],
-        // A PR is only its changed lines, checked once.
-        scanned: skip || ctx.targetKind === "pr" || (todo.pass + 1) * SPOTS_PER_PASS >= todo.file.spots.length,
+        scanned: !result || result.exhausted || todo.pass + 1 >= todo.file.passes,
       });
     });
   }
-  await recorder.event("scan.done", { category: batch[0]!.file.category, services: batch.length - failed.length, pass: pass + 1, ...counts });
-  return failed.length === batch.length ? "failed" : "scanned";
+  await recorder.event("scan.done", { category: batch[0]!.file.category, services: results.size, pass: pass + 1, ...counts });
+  return results.size === 0 ? "failed" : "scanned";
+}
+
+/** One awkward file must not cost the others their turn: it is left out, and the log says why. */
+const leaveOut = (ctx: TargetContext, file: string, error: unknown) =>
+  ctx.recorder.event("scan.failed", { file, error: (error as Error).message.slice(-600) });
+
+/** The AI invents the bugs of several files at once; then the project's tests see them one by one. */
+async function plantByAi(ctx: TargetContext, batch: readonly Todo[]): Promise<Map<string, PassResult>> {
+  const passable = (e: unknown) => !(e instanceof StopRequested || e instanceof AiInfraError);
+  const invented = await Promise.allSettled(batch.map((t) => inventBugs(ctx, t.file, t.serviceId, t.pass)));
+  const results = new Map<string, PassResult>();
+  for (const [i, answer] of invented.entries()) {
+    const { file } = batch[i] as Todo;
+    try {
+      if (answer.status === "rejected") throw answer.reason;
+      const bugs = await askTests(ctx, file, await onlyCompiling(ctx, answer.value));
+      // The AI ranks its bugs by the harm they do, so the first missed ones are the ones to work.
+      results.set(file.path, { bugs, choose: (missed, max) => missed.slice(0, max), exhausted: bugs.length === 0 });
+    } catch (e) {
+      if (!passable(e)) throw e;
+      await leaveOut(ctx, file.path, e);
+    }
+  }
+  return results;
+}
+
+/** One StrykerJS run for the whole batch, at each file's most important decisions. */
+async function plantByStryker(ctx: TargetContext, batch: readonly Todo[], first: boolean): Promise<Map<string, PassResult>> {
+  const spotsOf = new Map(batch.map((t) => [t.file.path, spotsOfPass(t.file.spots, t.pass, SPOTS_PER_PASS)]));
+  const spots = (t: Todo) => spotsOf.get(t.file.path) ?? [];
+  const scan = (todos: readonly Todo[]) =>
+    runStryker(
+      ctx,
+      todos.flatMap((t) => mutatePatterns(t.file.path, spots(t))),
+      [...new Set(todos.flatMap((t) => t.file.ownTests))],
+    );
+  const results = new Map<string, PassResult>();
+  const keep = (todos: readonly Todo[], scanned: readonly ScannedMutant[]) => {
+    for (const t of todos) {
+      results.set(t.file.path, {
+        bugs: scanned.filter((m) => m.path === t.file.path && atSpot(m, spots(t))),
+        choose: (missed, max) => chooseBugs(missed, spots(t), max),
+        exhausted: false,
+      });
+    }
+  };
+  try {
+    keep(batch, await scan(batch));
+  } catch (e) {
+    // Before anything was scanned this is a setup problem. Later it is one awkward file: scan them
+    // one by one and leave out the one that fails.
+    if (first) throw e;
+    for (const todo of batch) {
+      try {
+        if (batch.length === 1) throw e;
+        keep([todo], await scan([todo]));
+      } catch (one) {
+        await leaveOut(ctx, todo.file.path, one);
+      }
+    }
+  }
+  return results;
 }
 
 /** How many bugs of one file may go to the AI now. A PR also has a limit for the whole of it. */
@@ -235,17 +306,17 @@ async function savePass(
   db: Q.Db,
   serviceId: string,
   todo: Todo,
-  scanned: readonly ScannedMutant[],
+  result: PassResult,
   remembered: ReadonlySet<string>,
   allowed: number,
   counts: { mutants: number; missed: number; jobs: number },
 ): Promise<void> {
   // StrykerJS numbers mutants from zero in every scan, so each pass needs its own prefix.
   const idOf = (m: ScannedMutant) => `${passKey(todo.pass)}:${m.strykerId}`;
-  const mine = scanned.filter((m) => m.path === todo.file.path && atSpot(m, todo.spots));
+  const mine = result.bugs;
   const missed = mine.filter((m) => m.status !== "killed");
   const fresh = missed.filter((m) => !m.noise && !remembered.has(m.fingerprint));
-  const chosen = chooseBugs(fresh, todo.spots, allowed);
+  const chosen = result.choose(fresh, allowed);
   const skipReason = (m: ScannedMutant) => {
     if (m.status === "killed") return null;
     if (m.noise) return "noise";
@@ -268,6 +339,8 @@ async function savePass(
       coveredBy: m.coveredBy,
       functionName: m.functionName,
       fingerprint: m.fingerprint,
+      description: m.description ?? null,
+      example: m.example ?? null,
       skipReason: skipReason(m),
     })),
   );

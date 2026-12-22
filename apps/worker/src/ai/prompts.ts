@@ -5,6 +5,28 @@ import type { AttemptAngle, AiRole } from "@saboteur/shared";
 const COMMON = `You are one of Saboteur's Tirion sessions. Work only on the task below. Finish by answering with the structured result the run asks for; nothing you say outside it is read.`;
 
 export const INSTRUCTIONS: Record<AiRole, string> = {
+  bug_planter: `${COMMON}
+
+ROLE: bug planter. Saboteur checks how good a project's tests are: it plants a bug in a copy of the code and looks whether any test notices. Your job is to invent the bugs for one source file. You may read any file. You must not change anything; Saboteur plants the bugs itself.
+
+First understand what the file is for and what its callers rely on. Then invent mistakes a good developer could really make here and miss in review, each of which would hurt a user of this software. Think of:
+- a calculation that leaves out or mixes up one of its inputs
+- a step that is skipped, or done in the wrong order
+- the wrong field, variable, key or default used
+- a case that is forgotten: empty, missing, duplicate, the last item, a name in another schema or with other letter case
+- an error that is swallowed, or a failure reported as success
+- data that is lost, duplicated, or changed for someone else who shares it
+
+Rules:
+- Every bug must change a result, an output or a side effect that a test can see by calling the file's exported code. No change to log text, error wording, comments, types, names or speed.
+- Do NOT just flip or shift an operator (> to >=, && to ||, === to !==), negate a condition, or fix it to true or false. Saboteur refuses those.
+- Every bug must be subtle: the code still parses, still type-checks and still works for the most common input.
+- Each bug is one small change in one place, usually 1 to 6 lines, and stands on its own. Put the bugs in different functions where you can, the most harmful first.
+- original: the exact code to replace, copied character for character from the file (without the line numbers), whole lines, and enough of them to occur only once. replacement: the full new text for exactly those lines. line: where original starts.
+- effect: finish the sentence "With this bug, ..." in plain words for the software's user, at most 140 characters, no code. For example "two tables with the same name in different schemas are treated as one".
+- example: one concrete input, the right result, and the result with the bug, at most 300 characters.
+- If the file has fewer places where a bug would matter, give fewer. An empty list is a good answer for a file without real logic.`,
+
   test_writer: `${COMMON}
 
 ROLE: test writer. Saboteur planted a small bug in a copy of the code. Your job is to add ONE test to the workbench file that passes on the real code and fails with the planted bug.
@@ -100,6 +122,9 @@ export interface MutantView {
   original: string;
   replacement: string;
   functionName: string | null;
+  /** In words, for bugs the AI invented. */
+  description?: string | null;
+  example?: string | null;
 }
 
 export interface PreviousTry {
@@ -118,6 +143,33 @@ export function angleForTry(tryNo: number): AttemptAngle {
 
 function fenced(label: string, body: string): string {
   return `### ${label}\n\`\`\`ts\n${body.trimEnd()}\n\`\`\``;
+}
+
+// ---- bug planter starting pack ---------------------------------------------------------------
+
+export function buildBugPlanterPack(p: {
+  path: string;
+  source: string;
+  count: number;
+  /** A PR's changed lines; null means the whole file. */
+  changed: readonly { start: number; end: number }[] | null;
+  earlier: readonly { line: number; what: string }[];
+}): string {
+  const numbered = p.source
+    .trimEnd()
+    .split("\n")
+    .map((l, i) => `${i + 1}| ${l}`)
+    .join("\n");
+  return [
+    `# Task\nInvent up to ${p.count} realistic bugs for \`${p.path}\`.`,
+    p.changed
+      ? `### Changed lines\nThis file is part of a pull request. Every bug must touch at least one of its changed lines: ${p.changed.map((r) => (r.start === r.end ? r.start : `${r.start}-${r.end}`)).join(", ")}.`
+      : "",
+    p.earlier.length > 0 ? `### Already planted\nInvent different ones, in other places:\n${p.earlier.map((e) => `- line ${e.line}: ${e.what}`).join("\n")}` : "",
+    fenced(`${p.path} (with line numbers)`, numbered),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 // ---- file writer starting pack ----------------------------------------------------------------
@@ -150,13 +202,20 @@ function markBugs(source: string, bugs: readonly { line: number; endLine: number
     .join("\n");
 }
 
+/** Original and mutated code, inline when short. */
+function codeChange(b: { original: string; replacement: string }): string {
+  if (!`${b.original}${b.replacement}`.includes("\n") && b.replacement) return `original: \`${b.original}\`\nmutated:  \`${b.replacement}\``;
+  return `${fenced("original", b.original)}\n${b.replacement.trim() ? fenced("mutated", b.replacement) : "mutated: the code above is removed"}`;
+}
+
 /** Everything one session needs to write the tests for all of a file's missed bugs. */
 export function buildFileWriterPack(p: FileWriterPackInput): string {
   const bug = (b: FileWriterPackInput["bugs"][number], i: number) => {
     const lines = [
       `### Bug ${i + 1}: ${p.servicePath}:${b.line}${b.functionName ? ` in ${b.functionName}` : ""}`,
-      `original: \`${b.original}\``,
-      `mutated:  \`${b.replacement}\``,
+      ...(b.description ? [`With this bug, ${b.description}.`] : []),
+      ...(b.example ? [`Example (check it against the code before you rely on it): ${b.example}`] : []),
+      codeChange(b),
       b.coveredBy.length > 0
         ? `Existing tests that run this code and do not notice: ${b.coveredBy.slice(0, 5).join("; ")}${b.coveredBy.length > 5 ? ` and ${b.coveredBy.length - 5} more` : ""}`
         : "No existing test runs this code.",
@@ -250,13 +309,13 @@ export function buildSonarFixPack(p: {
   workbenchContent: string;
   testCode: string;
   issues: { line: number; rule: string; message: string }[];
-  bug: { original: string; replacement: string } | null;
+  bug: { original: string; replacement: string; description?: string | null } | null;
   testCommand: string;
 }): string {
   return [
     `# Task\nSonarQube flagged quality issues in a test you wrote earlier. Add ONE corrected version of it back to \`${p.workbenchPath}\`. It must keep catching the same planted bug, pass on the real code, and fix every issue below. Keep the title or choose a better one. Do not change any other test.`,
     `### SonarQube issues\n${p.issues.map((i) => `- line ${i.line} [${i.rule}] ${i.message}`).join("\n")}`,
-    p.bug ? `### The planted bug it must still catch\noriginal: \`${p.bug.original}\`\nmutated:  \`${p.bug.replacement}\` in ${p.servicePath}` : "",
+    p.bug ? `### The planted bug it must still catch, in ${p.servicePath}\n${p.bug.description ? `With this bug, ${p.bug.description}.\n` : ""}${codeChange(p.bug)}` : "",
     fenced("The flagged test", p.testCode),
     fenced(`Workbench file now: ${p.workbenchPath} (the flagged test is removed; add the corrected one)`, p.workbenchContent),
     `### Test command\n\`${p.testCommand}\``,

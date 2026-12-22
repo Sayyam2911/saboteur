@@ -98,7 +98,7 @@ describe("publishTarget", () => {
     expect(log).toContain("Saboteur\n123+sayyam@users.noreply.github.com");
     expect(log).toContain("test: strengthen 1 service (1 new test) [saboteur]");
     expect(log).toContain("src/refund.service.ts: allows a refund equal to the payment");
-    expect(log).toContain("> -> >=");
+    expect(log).toContain("catches > to >= (line 2)");
 
     // A resume after a crash: same commit, same PR, nothing new.
     const again = await publishTarget(f.ctx, input({ gh }));

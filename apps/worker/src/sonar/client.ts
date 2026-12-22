@@ -90,8 +90,8 @@ export class SonarCloudClient implements SonarClient {
     } catch (e) {
       throw new SonarUnavailable(`SonarQube request failed: ${(e as Error).message}`);
     }
-    if (res.status >= 500 || res.status === 429) throw new SonarUnavailable(`SonarQube answered ${res.status}`);
-    if (!res.ok) throw new Error(`SonarQube answered ${res.status} for ${path}`);
+    // Even a refused request must cost the night its SonarQube check only, never its tests.
+    if (!res.ok) throw new SonarUnavailable(`SonarQube answered ${res.status} for ${path.split("?")[0]}`);
     return res.json();
   }
 
@@ -137,7 +137,7 @@ export class SonarCloudClient implements SonarClient {
       await sleep(this.o.pollIntervalMs ?? 5_000);
     }
     const components = files.map((f) => `${projectKey}:${f}`).join(",");
-    const json = await this.api(`/api/issues/search?components=${encodeURIComponent(components)}&resolved=false&ps=500`);
+    const json = await this.api(`/api/issues/search?componentKeys=${encodeURIComponent(components)}&resolved=false&ps=500`);
     const found = parseIssues(json, projectKey);
     for (const f of files) if (!found.has(f)) found.set(f, []);
     return found;

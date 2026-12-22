@@ -38,6 +38,7 @@ export interface WorkerConfig {
   parallelFiles: number;
   /** Stop starting new work once a run's recorded AI cost reaches this many dollars. Unset: no limit. */
   maxRunCost: number | null;
+  bugPlanter: "ai" | "stryker";
   aiTimeoutSec: number;
   testTimeoutMs: number;
   sonarHost: string;
@@ -120,6 +121,7 @@ export function loadConfig(env: Env = process.env, cwd = process.cwd()): WorkerC
     tirionEnv: (env.TIRION_ENV || "VERTEX_PROJECT,VERTEX_LOCATION").split(",").map((n) => n.trim()).filter(Boolean),
     parallelFiles: Math.floor(int(env, "PARALLEL_FILES", 3)) || 1,
     maxRunCost: opt(env, "MAX_RUN_COST_USD") ? int(env, "MAX_RUN_COST_USD", 0) : null,
+    bugPlanter: oneOf(env, "BUG_PLANTER", ["ai", "stryker"] as const, "ai"),
     aiTimeoutSec: int(env, "AI_TIMEOUT_SEC", 1800),
     testTimeoutMs: int(env, "TEST_TIMEOUT_MS", 10 * 60_000),
     sonarHost: httpUrl(env, "SONAR_HOST_URL") ?? "https://sonarcloud.io",

@@ -88,9 +88,9 @@ export async function loadDependencies(root: string): Promise<Set<string>> {
 }
 
 /** `npm test -- file -t "name"`, or `npx vitest run file -t "name"`. */
-export function buildTestCommand(testCommand: string, fileRel: string, testName?: string): string {
+export function buildTestCommand(testCommand: string, fileRel: string | readonly string[], testName?: string): string {
   const separator = /^(npm|pnpm|yarn)\b/.test(testCommand.trim()) ? " -- " : " ";
-  let cmd = `${testCommand.trim()}${separator}${shQuote(fileRel)}`;
+  let cmd = `${testCommand.trim()}${separator}${[fileRel].flat().map((f) => shQuote(f)).join(" ")}`;
   if (testName) cmd += ` -t ${shQuote(testName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))}`;
   return cmd;
 }

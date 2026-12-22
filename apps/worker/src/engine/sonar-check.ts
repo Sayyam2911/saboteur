@@ -142,7 +142,7 @@ async function fixFlaggedTest(ctx: TargetContext, service: ServiceRow, test: Tes
           workbenchContent: without,
           testCode: test.code,
           issues: flagged.issues,
-          bug: mutant ? { original: mutant.original, replacement: mutant.replacement } : null,
+          bug: mutant ? { original: mutant.original, replacement: mutant.replacement, description: mutant.description } : null,
           testCommand: ctx.testCommand,
         }),
         cwd: ctx.root,

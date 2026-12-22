@@ -3,6 +3,7 @@ import { COMMIT_AUTHOR_NAME } from "@saboteur/shared";
 import { shQuote } from "../exec/executor.ts";
 import type { GitHub } from "../github/client.ts";
 import type { Git } from "../git/git.ts";
+import { describeBug } from "../mutants/realistic.ts";
 import type { TargetContext } from "./context.ts";
 
 type TestRow = Awaited<ReturnType<typeof Q.listTests>>[number];
@@ -60,7 +61,7 @@ async function describeTests(ctx: TargetContext, tests: TestRow[]): Promise<Desc
     out.push({
       test: t,
       service: services.get(t.serviceId) ?? "",
-      bug: m ? `${m.original} -> ${m.replacement} (line ${m.line})` : "a planted bug",
+      bug: m ? describeBug(m) : "a planted bug",
     });
   }
   return out;

@@ -83,7 +83,9 @@ One row for main and one per PR, per run.
 | original, replacement | text | |
 | status_before | text | `killed`, `survived`, `no_coverage` |
 | priority | int | Most useful mutators first (03-engine.md 3.1) |
-| covered_by | jsonb | Existing test names that cover it, from StrykerJS per-test coverage |
+| covered_by | jsonb | Existing tests that run it without noticing |
+| description | text, nullable | What goes wrong with the bug, in words (bugs invented by the AI) |
+| example | text, nullable | An input that shows it |
 | skip_reason | text null | `noise`, `same_line`, `remembered_verdict`, or null |
 
 ### jobs

@@ -177,6 +177,7 @@ async function makeWorld(ai: AiClient): Promise<World> {
     aiTimeoutSec: 60,
     testTimeoutMs: 30_000,
     scanConcurrency: 2,
+    bugPlanter: "stryker",
     parallelFiles: 1,
     maxRunCost: null,
     signals: new RunSignals(),

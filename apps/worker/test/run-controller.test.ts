@@ -254,7 +254,7 @@ describe("executeRun", () => {
     expect(targets.map((t) => [t.kind, t.status])).toEqual([["main", "pushed"], ["pr", "pushed"]]);
     const log = await w.sh("git log -1 --format=%an%n%s feature", w.remote);
     expect(log).toContain("Saboteur");
-    expect(log).toContain("test: add 1 tests for this PR [saboteur]");
+    expect(log).toContain("test: add 1 test for this PR [saboteur]");
     expect([...w.gh.comments.values()]).toHaveLength(1);
     const comment = [...w.gh.comments.values()][0]!;
     expect(comment.startsWith(PR_COMMENT_MARKER)).toBe(true);
@@ -422,7 +422,7 @@ describe("commands", () => {
     const runId = await w.newRun();
     await executeRun(w.deps, runId);
     const [target] = await Q.listTargets(w.deps.db, runId);
-    expect(target?.pendingPatch).toContain("Subject: [PATCH] test: strengthen 1 services");
+    expect(target?.pendingPatch).toContain("Subject: [PATCH] test: strengthen 1 service");
     expect(w.gh.pulls).toHaveLength(0);
     expect((await buildReport(w.deps.db, runId)).attention.pushFailed).toEqual([expect.objectContaining({ targetId: target!.id })]);
 

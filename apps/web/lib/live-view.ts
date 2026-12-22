@@ -91,6 +91,8 @@ export function describeEvent(type: string, payload: unknown): { text: string; t
       return { text: "One piece of code could not be scanned. Moving on without it.", tone: "bad" };
     case "job.started":
       return { text: `Hunting a bug in ${file(str(payload, "service"))}.`, tone: "plain" };
+    case "ai.session":
+      return { text: `Tirion session (${str(payload, "role").replace(/_/g, " ")}) took ${str(payload, "seconds")} seconds.`, tone: "plain" };
     case "try.started":
       return { text: `Tirion, try ${str(payload, "tryNo")}.`, tone: "plain" };
     case "try.judged":

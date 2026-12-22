@@ -96,7 +96,7 @@ describe("publishTarget", () => {
     expect(first.prUrl).toContain("/pull/");
     const log = await remoteLog(f, remote, "saboteur/2026-12-21");
     expect(log).toContain("Saboteur\n123+sayyam@users.noreply.github.com");
-    expect(log).toContain("test: strengthen 1 services (1 new tests) [saboteur]");
+    expect(log).toContain("test: strengthen 1 service (1 new test) [saboteur]");
     expect(log).toContain("src/refund.service.ts: allows a refund equal to the payment");
     expect(log).toContain("> -> >=");
 
@@ -107,6 +107,20 @@ describe("publishTarget", () => {
     expect(gh.pulls).toHaveLength(1);
     const [target] = await Q.listTargets(f.ctx.db, f.ctx.runId);
     expect(target?.prUrl).toBe(first.prUrl);
+  });
+
+  it("leaves an earlier pull request of the same day alone and takes the next branch name", async () => {
+    const { f, remote, input } = await setup();
+    // An earlier run today already pushed something else to today's branch.
+    const other = "git -c user.name=t -c user.email=t@t commit-tree -m earlier HEAD^{tree}";
+    await f.exec.real.exec(`git push -q "${remote}" $(${other}):refs/heads/saboteur/2026-12-21`, { cwd: f.root });
+    const gh = new FakeGitHub();
+    const out = await publishTarget(f.ctx, input({ gh }));
+    expect(out).toMatchObject({ status: "pushed", branch: "saboteur/2026-12-21-2" });
+    expect(await remoteLog(f, remote, "saboteur/2026-12-21")).toContain("earlier");
+    expect(await remoteLog(f, remote, "saboteur/2026-12-21-2")).toContain("test: strengthen 1 service");
+    expect((await publishTarget(f.ctx, input({ gh }))).branch).toBe("saboteur/2026-12-21-2");
+    expect((await Q.listTargets(f.ctx.db, f.ctx.runId))[0]?.branch).toBe("saboteur/2026-12-21-2");
   });
 
   it("does nothing when no test was merged", async () => {
@@ -122,7 +136,7 @@ describe("publishTarget", () => {
     const result = await publishTarget(f.ctx, input({ remoteUrl: join(tmpdir(), "no-such-remote-dir") }));
     expect(result.status).toBe("push_failed");
     const [target] = await Q.listTargets(f.ctx.db, f.ctx.runId);
-    expect(target?.pendingPatch).toContain("Subject: [PATCH] test: strengthen 1 services");
+    expect(target?.pendingPatch).toContain("Subject: [PATCH] test: strengthen 1 service");
   });
 
   it("rebases onto what the PR author pushed meanwhile, then pushes into the PR branch", async () => {
@@ -137,7 +151,7 @@ describe("publishTarget", () => {
     const result = await publishTarget(f.ctx, input({ kind: "pr", headBranch: "feature", startSha }));
     expect(result.status).toBe("pushed");
     const log = await remoteLog(f, remote, "feature");
-    expect(log).toContain("test: add 1 tests for this PR [saboteur]");
+    expect(log).toContain("test: add 1 test for this PR [saboteur]");
     const files = (await f.exec.real.exec("git ls-tree -r --name-only feature", { cwd: remote })).stdout;
     expect(files).toContain("NOTES.md");
     expect(files).toContain(SPEC);
@@ -175,8 +189,8 @@ describe("summary comment", () => {
 describe("commit message", () => {
   it("names services and tests for main and PRs", () => {
     const d = [{ test: { name: "t" }, service: "a.ts", bug: "x" }];
-    expect(buildCommitMessage("main", d).split("\n")[0]).toBe("test: strengthen 1 services (1 new tests) [saboteur]");
-    expect(buildCommitMessage("pr", d).split("\n")[0]).toBe("test: add 1 tests for this PR [saboteur]");
+    expect(buildCommitMessage("main", d).split("\n")[0]).toBe("test: strengthen 1 service (1 new test) [saboteur]");
+    expect(buildCommitMessage("pr", d).split("\n")[0]).toBe("test: add 1 test for this PR [saboteur]");
   });
 });
 

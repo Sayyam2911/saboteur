@@ -171,13 +171,31 @@ function reportUrl(deps: RunDeps, runId: string): string | null {
   return deps.reportBaseUrl ? `${deps.reportBaseUrl.replace(/\/$/, "")}/runs/${runId}` : null;
 }
 
+/** Logs every AI session with its role, length and usage, whatever part of the night started it. */
+function recordedAi(ai: AiClient, recorder: Recorder): AiClient {
+  return {
+    run: async (request) => {
+      const startedAt = Date.now();
+      const seconds = () => Math.round((Date.now() - startedAt) / 1000);
+      try {
+        const res = await ai.run(request);
+        await recorder.event("ai.session", { role: request.role, seconds: seconds(), tokens: res.tokens ?? null, cost: res.cost ?? null });
+        return res;
+      } catch (e) {
+        await recorder.event("ai.session", { role: request.role, seconds: seconds(), error: (e as Error).message.slice(0, 200) });
+        throw e;
+      }
+    },
+  };
+}
+
 async function openCtx(deps: RunDeps, runId: string, plan: TargetPlan, checkout: Checkout, recorder: Recorder, shouldStop: () => boolean, changed: ChangedLines | null): Promise<TargetContext> {
   const settings = resolveSettings(deps.repo.settings);
   await excludeSaboteurFiles(checkout.root);
   return {
     db: deps.db,
     recorder,
-    ai: deps.ai,
+    ai: recordedAi(deps.ai, recorder),
     executor: checkout.executor,
     git: new Git(checkout.executor, checkout.root),
     root: checkout.root,
@@ -401,7 +419,7 @@ export async function executeRun(deps: RunDeps, runId: string): Promise<RunStatu
         const report = await buildReport(db, runId);
         const dir = await mkdtemp(join(tmpdir(), "saboteur-reporter-"));
         try {
-          Object.assign(report, await runReporter(db, deps.ai, runId, report, dir, deps.aiTimeoutSec, deps.sleep));
+          Object.assign(report, await runReporter(db, recordedAi(deps.ai, recorder), runId, report, dir, deps.aiTimeoutSec, deps.sleep));
         } finally {
           await rm(dir, { recursive: true, force: true });
         }

@@ -68,10 +68,11 @@ async function describeTests(ctx: TargetContext, tests: TestRow[]): Promise<Desc
 
 export function buildCommitMessage(kind: "main" | "pr", described: readonly { test: { name: string }; service: string; bug: string }[]): string {
   const services = new Set(described.map((d) => d.service)).size;
+  const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
   const subject =
     kind === "main"
-      ? `test: strengthen ${services} services (${described.length} new tests) [saboteur]`
-      : `test: add ${described.length} tests for this PR [saboteur]`;
+      ? `test: strengthen ${count(services, "service")} (${count(described.length, "new test")}) [saboteur]`
+      : `test: add ${count(described.length, "test")} for this PR [saboteur]`;
   const body = described.map((d) => `- ${d.service}: ${d.test.name}\n  catches ${d.bug}`).join("\n");
   return `${subject}\n\n${body}`;
 }
@@ -85,6 +86,20 @@ async function withRetries<T>(ctx: Pick<TargetContext, "recorder" | "sleep">, wh
       await ctx.recorder.event("push.retry", { what, error: (e as Error).message.split("\n")[0] ?? "" });
       await ctx.sleep(Math.min(5_000 * 2 ** n, 120_000));
     }
+  }
+}
+
+/**
+ * The branch main's commit goes to: `saboteur/<date>`, or `saboteur/<date>-2` and so on when an
+ * earlier run of the same day already pushed a different commit there. An older pull request is
+ * never overwritten; the same commit finds its own branch again after a crash.
+ */
+async function freeBranch(git: Git, input: PublishInput, wanted: string, headSha: string): Promise<string> {
+  for (let n = 1; ; n++) {
+    const branch = n === 1 ? wanted : `${wanted}-${n}`;
+    const out = await git.run(`ls-remote ${shQuote(input.remoteUrl)} ${shQuote(`refs/heads/${branch}`)}`, undefined, input.gitEnv);
+    const sha = out.split(/\s/)[0];
+    if (!sha || sha === headSha) return branch;
   }
 }
 
@@ -104,7 +119,7 @@ export async function publishTarget(ctx: TargetContext, input: PublishInput): Pr
     return base;
   }
 
-  const branch = input.kind === "main" ? `saboteur/${input.date}` : (input.headBranch as string);
+  let branch = input.kind === "main" ? `saboteur/${input.date}` : (input.headBranch as string);
   if (input.kind === "main") await git.run(`checkout -q -B ${shQuote(branch)}`);
 
   const staged = (await git.run("diff --cached --name-only")).trim();
@@ -115,6 +130,17 @@ export async function publishTarget(ctx: TargetContext, input: PublishInput): Pr
   if (headSha === input.startSha) {
     await recorder.event("push.skipped", { reason: "nothing to commit" });
     return base;
+  }
+
+  if (input.kind === "main") {
+    const wanted = branch;
+    try {
+      branch = await withRetries(ctx, "find branch", () => freeBranch(input.hostGit ?? git, input, wanted, headSha));
+    } catch {
+      // The remote cannot be reached: the push below fails too and keeps the commit for a retry.
+    }
+    if (branch !== wanted) await git.run(`checkout -q -B ${shQuote(branch)}`);
+    await Q.updateTarget(db, ctx.targetId, { branch });
   }
 
   if (input.kind === "pr") {

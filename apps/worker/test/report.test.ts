@@ -129,4 +129,11 @@ describe("rendering", () => {
     expect(body).toContain("No new tests were added this time.");
     expect(body).toContain("> Skipped: the existing tests fail");
   });
+
+  it("says what the existing tests already caught, so a comment without new tests is good news", () => {
+    const base = { added: [], commitSha: null, bugs: [], skipped: null, reportUrl: null };
+    expect(renderPrComment({ ...base, planted: { total: 3, caught: 3 } })).toContain("Planted **3** bugs in the lines this pull request changes. The existing tests caught every one.");
+    expect(renderPrComment({ ...base, planted: { total: 4, caught: 1 } })).toContain("The existing tests caught **1**.");
+    expect(renderPrComment(base)).not.toContain("Planted");
+  });
 });

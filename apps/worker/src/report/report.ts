@@ -218,6 +218,8 @@ export const PR_COMMENT_MARKER = "<!-- saboteur-summary -->";
 
 export interface PrCommentInput {
   added: { service: string; test: string; catches: string }[];
+  /** Bugs planted in the changed lines, and how many the project's own tests already caught. */
+  planted?: { total: number; caught: number };
   commitSha: string | null;
   bugs: BugCard[];
   /** Why nothing was added, e.g. a failing baseline or a conflict. */
@@ -230,6 +232,15 @@ export interface PrCommentInput {
 /** The one summary comment per PR, edited every night (docs/04-pr-runs.md 4.4). */
 export function renderPrComment(input: PrCommentInput): string {
   const out = [PR_COMMENT_MARKER, "### Saboteur", ""];
+  if (input.planted && input.planted.total > 0) {
+    const { total, caught } = input.planted;
+    out.push(
+      caught === total
+        ? `Planted **${total}** bugs in the lines this pull request changes. The existing tests caught every one.`
+        : `Planted **${total}** bugs in the lines this pull request changes. The existing tests caught **${caught}**.`,
+      "",
+    );
+  }
   if (input.added.length > 0) {
     out.push(`Added **${input.added.length}** tests${input.commitSha ? ` in \`${input.commitSha.slice(0, 7)}\`` : ""}:`, "");
     for (const a of input.added) out.push(`- \`${a.service}\`: ${a.test} (catches ${a.catches})`);
@@ -277,8 +288,10 @@ export async function collectPrCommentInput(
       return { service: t.service.path, test: t.test.name, catches: m ? describeBug({ ...m, line: undefined }, inCode) : "a planted bug" };
     });
   const report = await buildReport(db, runId);
+  const services = (await Q.listServicesForRun(db, runId)).filter((s) => s.target.id === targetId).map((s) => s.service);
   return {
     added,
+    planted: { total: services.reduce((n, s) => n + s.mutantsTotal, 0), caught: services.reduce((n, s) => n + s.caughtBefore, 0) },
     commitSha: target?.commitSha ?? null,
     bugs: report.bugs.filter((b) => b.prNumber === target?.prNumber),
     skipped: target?.skipReason ?? null,

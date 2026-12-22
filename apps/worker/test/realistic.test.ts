@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Q from "@saboteur/db";
-import { DEFAULT_SETTINGS } from "@saboteur/shared";
+import { DEFAULT_SETTINGS, byCodeUnit } from "@saboteur/shared";
 import { AiOutputError, type AiClient, type AiRequest, type AiResult } from "../src/ai/client.ts";
 import type { TargetContext } from "../src/engine/context.ts";
 import { findTestsThatLoad } from "../src/engine/own-tests.ts";
@@ -138,8 +138,9 @@ class Project implements Executor {
   async exec(command: string, options?: Parameters<Executor["exec"]>[1]): Promise<ExecResult> {
     if (command.startsWith("git ")) return this.real.exec(command, options);
     this.commands.push(command);
-    const src = await readFile(join(this.root, "src/a.ts"), "utf8");
-    const label = command.includes("a.test.ts") && !src.includes('schema + "." + clean');
+    const name = /src\/(\w+)\./.exec(command)?.[1] ?? "a";
+    const src = await readFile(join(this.root, `src/${name}.ts`), "utf8");
+    const label = command.includes(`${name}.test.ts`) && !src.includes('schema + "." + clean');
     const shipping = command.includes(".saboteur.") && !src.includes("sum + shipping");
     return { code: label || shipping ? 1 : 0, stdout: label || shipping ? "FAIL" : "", stderr: "", timedOut: false };
   }
@@ -209,5 +210,43 @@ describe("rounds with bugs the AI invents", () => {
     expect(await runRounds(ctx, [ctx])).toBe("complete");
     expect((await Q.listServices(ctx.db, ctx.targetId)).every((s) => s.scanned)).toBe(true);
     expect((await Q.listEvents(ctx.db, ctx.runId)).filter((e) => e.type === "scan.failed")).toHaveLength(1);
+  });
+
+  it("invents bugs ahead in a clean checkout while the lanes check them and write tests, every file and pass once", async () => {
+    // Enough logic for two passes over each file.
+    const long = `${SOURCE}export function many(n: number): number {\n${"  n = Math.abs(n) + 1;\n".repeat(20)}  return n;\n}\n`;
+    const names = ["a", "b", "c", "d"];
+    const files = Object.fromEntries(names.flatMap((n) => [[`src/${n}.ts`, long], [`src/${n}.test.ts`, `import { label } from "./${n}";\n`]]));
+    const planted: string[] = [];
+    let dirty = false;
+    const ai: AiClient = {
+      run: async (req) => {
+        if (req.role === "bug_planter") {
+          const file = /for `([^`]+)`/.exec(req.pack)![1]!;
+          planted.push(file);
+          await new Promise((r) => setTimeout(r, 20));
+          dirty ||= (await readFile(join(req.cwd, file), "utf8")) !== long;
+          return { output: { bugs: req.pack.includes("Already planted") ? [{ ...LABEL_BUG }] : [{ ...LABEL_BUG, line: 2, original: "  let sum = 0;", replacement: "  let sum = 5;" }, { ...bug({}) }] } };
+        }
+        await writeFile(join(req.cwd, req.writablePaths[0]!), NEW_TEST);
+        return { output: { bugs: [1, 2].map((b) => ({ bug: b, result: "TEST", testName: "adds shipping to the total", explanation: "x" })) } };
+      },
+    };
+    const { ctx } = await setup(ai, files);
+    const lanes = await Promise.all(
+      [1, 2].map(async () => {
+        const root = await mkdtemp(join(tmpdir(), "sab-lane-"));
+        await new LocalExecutor().exec(`git clone -q "${ctx.root}" "${root}"`);
+        const exec = new Project(root);
+        return { ...ctx, root, executor: exec, git: new Git(exec, root) };
+      }),
+    );
+    expect(await runRounds(ctx, lanes)).toBe("complete");
+    expect(dirty).toBe(false);
+    expect([...planted].sort(byCodeUnit)).toEqual(names.flatMap((n) => [`src/${n}.ts`, `src/${n}.ts`]));
+    expect(new Set(planted.slice(0, 4)).size).toBe(4); // every file once before any gets its second pass
+    const services = await Q.listServices(ctx.db, ctx.targetId);
+    expect(services.map((s) => [s.scanned, s.scannedPieces.length, s.mutantsTotal, s.caughtBefore])).toEqual(names.map(() => [true, 2, 3, 1]));
+    expect((await Q.listJobs(ctx.db, ctx.targetId)).filter((j) => j.status === "accepted")).toHaveLength(4);
   });
 });

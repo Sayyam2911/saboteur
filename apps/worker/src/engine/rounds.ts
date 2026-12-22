@@ -1,7 +1,7 @@
 import * as Q from "@saboteur/db";
 import { StopRequested, type TargetContext } from "./context.ts";
 import { runFileJobs } from "./job.ts";
-import { focusFiles, scanNextBatch, type ScanOutcome } from "./scan.ts";
+import { FILES_PER_PLANTING, checkPlanted, focusFiles, nextToPlant, plantOne, scanNextBatch, type Planted, type ScanOutcome } from "./scan.ts";
 
 type ServiceRow = Awaited<ReturnType<typeof Q.listServices>>[number];
 
@@ -24,7 +24,8 @@ const FILES_AHEAD = 2;
 /**
  * Scan and work the whole target (docs/03-engine.md 3.1 and 3.2). `lanes` are checkouts that each
  * work one file at a time. With lanes of their own, the scan runs ahead in the target's checkout
- * while they work; a target that is its own only lane takes turns.
+ * while they work; a target that is its own only lane takes turns. The AI's bugs are invented in the
+ * target's checkout, which stays clean, and shown to the project's tests in the lanes.
  */
 export async function runRounds(ctx: TargetContext, lanes: readonly TargetContext[], hooks: RoundHooks = {}): Promise<RoundsResult> {
   const files = await focusFiles(ctx);
@@ -112,7 +113,7 @@ export async function runRounds(ctx: TargetContext, lanes: readonly TargetContex
         changed();
       }
     };
-    const scanner = guard(async () => {
+    const scanner = async () => {
       while (!over() && !scanDone) {
         const change = nextChange();
         const ahead = (await waiting()).filter((s) => !busy.has(s.id)).length;
@@ -121,20 +122,64 @@ export async function runRounds(ctx: TargetContext, lanes: readonly TargetContex
           changed();
         } else await change;
       }
-    });
+    };
+    /** Invented bugs that wait for a lane, and the files between "being invented" and "saved". */
+    const planted: Planted[] = [];
+    const inFlight = new Set<string>();
+    const planter = async () => {
+      while (!over() && !scanDone) {
+        const change = nextChange();
+        // Asked before looking: a file saved in between may have another pass to do.
+        const nothingInFlight = inFlight.size === 0;
+        const ahead = planted.length + (await waiting()).filter((s) => !busy.has(s.id)).length;
+        const todo = ahead < lanes.length * FILES_AHEAD ? await nextToPlant(ctx, files, inFlight) : undefined;
+        if (!todo || inFlight.has(todo.file.path)) {
+          if (ahead < lanes.length * FILES_AHEAD && nothingInFlight) scanDone = true;
+          else if (!todo) await change;
+          continue;
+        }
+        inFlight.add(todo.file.path);
+        const result = await plantOne(ctx, todo);
+        if (result) planted.push(result);
+        else inFlight.delete(todo.file.path);
+        failedScans = result ? 0 : failedScans + 1;
+        if (failedScans >= MAX_FAILED_SCANS * FILES_PER_PLANTING) throw new Error(`no usable bugs for ${failedScans} files in a row; see the run log`);
+        changed();
+      }
+    };
+    const check = async (lane: TargetContext, item: Planted) => {
+      try {
+        await checkPlanted(lane, item);
+      } finally {
+        inFlight.delete(item.todo.file.path);
+        changed();
+      }
+    };
+    const untilStopped = async (fn: () => Promise<void>) => {
+      try {
+        await fn();
+      } catch (e) {
+        if (!(e instanceof StopRequested)) throw e; // the file stays as it was for the next start
+      }
+    };
+    const inTurn = (lane: TargetContext, fn: () => Promise<void>) => (lane.inTurn ? lane.inTurn(fn) : fn());
     const workers = lanes.map((lane) =>
       guard(async () => {
         while (!over()) {
           // Taken before looking, so a file that turns up in between is not missed.
           const change = nextChange();
+          const nothingToCome = scanDone;
           const next = await claim();
-          if (next) await (lane.inTurn ? lane.inTurn(() => work(lane, next)) : work(lane, next)).finally(() => release(next.id));
-          else if (scanDone) break;
+          const unchecked = next ? undefined : planted.shift();
+          if (next) await inTurn(lane, () => work(lane, next)).finally(() => release(next.id));
+          else if (unchecked) await untilStopped(() => inTurn(lane, () => check(lane, unchecked)));
+          else if (nothingToCome) break;
           else await change;
         }
       }),
     );
-    await Promise.all([scanner, ...workers]);
+    const scanners = ctx.bugPlanter === "ai" ? Array.from({ length: FILES_PER_PLANTING }, () => guard(() => untilStopped(planter))) : [guard(scanner)];
+    await Promise.all([...scanners, ...workers]);
     if (failure) throw failure;
   }
   if (ctx.shouldStop()) return "stopped";

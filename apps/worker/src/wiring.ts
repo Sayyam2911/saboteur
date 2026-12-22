@@ -37,6 +37,7 @@ export async function buildAi(db: Q.Db, config: WorkerConfig): Promise<AiClient>
       model: config.tirionModel,
       providerProfile: config.tirionProfile ?? undefined,
       reasoningEffort: config.tirionEffort ?? undefined,
+      effortOf: config.planterEffort ? { bug_planter: config.planterEffort } : undefined,
       ...(config.runEnv === "docker" && {
         container: {
           image: config.tirionImage,

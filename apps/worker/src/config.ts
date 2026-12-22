@@ -28,6 +28,8 @@ export interface WorkerConfig {
   tirionModel: string;
   tirionProfile: string | null;
   tirionEffort: string | null;
+  /** Effort for inventing bugs, which is most of a night's AI time. Unset: like the other roles. */
+  planterEffort: string | null;
   /** With RUN_ENV=docker each Tirion session runs in a container from this image (docs/02). */
   tirionImage: string;
   /** Tirion's data folder on the host (settings and sign-in). */
@@ -116,6 +118,7 @@ export function loadConfig(env: Env = process.env, cwd = process.cwd()): WorkerC
     tirionModel: env.TIRION_MODEL || "google/gemini-3.8-flash",
     tirionProfile: opt(env, "TIRION_PROVIDER_PROFILE"),
     tirionEffort: opt(env, "TIRION_REASONING_EFFORT"),
+    planterEffort: opt(env, "TIRION_PLANTER_EFFORT"),
     tirionImage: env.TIRION_IMAGE || "saboteur-worker",
     tirionDataDir: env.TIRION_DATA_DIR || "/var/lib/saboteur/tirion",
     tirionEnv: (env.TIRION_ENV || "VERTEX_PROJECT,VERTEX_LOCATION").split(",").map((n) => n.trim()).filter(Boolean),

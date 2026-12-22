@@ -113,7 +113,7 @@ export const SPOTS_PER_PASS = 8;
 /** Files StrykerJS scans together, sharing its first test run. */
 const FILES_PER_SCAN = 6;
 /** Files the AI invents bugs for at the same time. */
-const FILES_PER_PLANTING = 3;
+export const FILES_PER_PLANTING = 3;
 /** One pass by the AI for this much logic (calls, calculations, branches), within limits. */
 const LOGIC_PER_PASS = 40;
 const MOST_PASSES = 8;
@@ -173,10 +173,16 @@ export type ScanOutcome = "scanned" | "failed" | "done";
 
 const passKey = (pass: number) => `pass-${pass + 1}`;
 
-interface Todo {
+export interface Todo {
   file: FocusFile;
   pass: number;
   serviceId: string | null;
+}
+
+interface PassCounts {
+  mutants: number;
+  missed: number;
+  jobs: number;
 }
 
 /** What one pass over one file found. A file that is missing from the results failed. */
@@ -194,44 +200,102 @@ interface PassResult {
  * project first and then goes deeper. Returns "done" when nothing is left.
  */
 export async function scanNextBatch(ctx: TargetContext, files: readonly FocusFile[]): Promise<ScanOutcome> {
-  const { db, recorder } = ctx;
-  const services = new Map((await Q.listServices(db, ctx.targetId)).map((s) => [s.path, s]));
-  const open: Todo[] = [];
-  for (const file of files) {
-    const service = services.get(file.path);
-    if (!service?.scanned) open.push({ file, pass: service?.scannedPieces.length ?? 0, serviceId: service?.id ?? null });
-  }
-  if (open.length === 0) return "done";
-  const pass = Math.min(...open.map((t) => t.pass));
-  const now = open.filter((t) => t.pass === pass);
+  const { recorder } = ctx;
+  const now = await lowestPass(ctx, files);
+  if (now.length === 0) return "done";
+  const pass = now[0]!.pass;
   // Files with tests of their own come apart from files that need every test which loads them.
   const tested = now.filter((t) => t.file.ownTests.length > 0);
   const byAi = ctx.bugPlanter === "ai";
   const batch = (tested.length > 0 && !byAi ? tested : now).slice(0, byAi ? FILES_PER_PLANTING : FILES_PER_SCAN);
 
   await recorder.event("scan.started", { category: batch[0]!.file.category, files: batch.length, names: batch.map((t) => t.file.path), pass: pass + 1 });
-  const nothingYet = ![...services.values()].some((s) => s.scannedPieces.length > 0);
-  const results = byAi ? await plantByAi(ctx, batch) : await plantByStryker(ctx, batch, nothingYet);
+  const results = byAi ? await plantByAi(ctx, batch) : await plantByStryker(ctx, batch, !(await Q.listServices(ctx.db, ctx.targetId)).some((s) => s.scannedPieces.length > 0));
 
   const counts = { mutants: 0, missed: 0, jobs: 0 };
-  const remembered = await Q.listVerdictFingerprints(db, ctx.repositoryId);
-  for (const todo of batch) {
-    const service = await registerService(ctx, todo.file);
-    const result = results.get(todo.file.path);
-    const allowed = await jobsAllowed(ctx);
-    // One transaction: a kill here leaves the file unscanned, never scanned without its jobs.
-    await db.transaction(async (tx) => {
-      const inTx = tx as unknown as Q.Db;
-      if (result) await savePass(ctx, inTx, service.id, todo, result, remembered, allowed, counts);
-      await Q.updateService(inTx, service.id, {
-        scannedPieces: [...service.scannedPieces, passKey(todo.pass)],
-        scanned: !result || result.exhausted || todo.pass + 1 >= todo.file.passes,
-      });
-    });
-  }
+  for (const todo of batch) await saveResult(ctx, todo, results.get(todo.file.path), counts);
   await recorder.event("scan.done", { category: batch[0]!.file.category, services: results.size, names: [...results.keys()], pass: pass + 1, ...counts });
   return results.size === 0 ? "failed" : "scanned";
 }
+
+/** The files that still have a pass to do, only those with the fewest passes done, in work order. */
+async function lowestPass(ctx: TargetContext, files: readonly FocusFile[], leaveOut: ReadonlySet<string> = new Set()): Promise<Todo[]> {
+  const services = new Map((await Q.listServices(ctx.db, ctx.targetId)).map((s) => [s.path, s]));
+  const open: Todo[] = [];
+  for (const file of files) {
+    const service = services.get(file.path);
+    if (service?.scanned || leaveOut.has(file.path)) continue;
+    open.push({ file, pass: service?.scannedPieces.length ?? 0, serviceId: service?.id ?? null });
+  }
+  const pass = Math.min(...open.map((t) => t.pass));
+  return open.filter((t) => t.pass === pass);
+}
+
+/** Save one file's pass. Without a result the file failed and is not visited again. */
+async function saveResult(ctx: TargetContext, todo: Todo, result: PassResult | undefined, counts: PassCounts): Promise<void> {
+  const remembered = await Q.listVerdictFingerprints(ctx.db, ctx.repositoryId);
+  const service = await registerService(ctx, todo.file);
+  const allowed = await jobsAllowed(ctx);
+  // One transaction: a kill here leaves the file unscanned, never scanned without its jobs.
+  await ctx.db.transaction(async (tx) => {
+    const inTx = tx as unknown as Q.Db;
+    if (result) await savePass(ctx, inTx, service.id, todo, result, remembered, allowed, counts);
+    await Q.updateService(inTx, service.id, {
+      scannedPieces: [...service.scannedPieces, passKey(todo.pass)],
+      scanned: !result || result.exhausted || todo.pass + 1 >= todo.file.passes,
+    });
+  });
+}
+
+// ---- the AI's bugs, one file at a time, for a target with lanes ---------------------------------
+
+/** A file whose bugs are invented and wait for a lane to show them to the project's tests. */
+export interface Planted {
+  todo: Todo;
+  bugs: RealisticBug[];
+}
+
+/** The next file to invent bugs for, leaving out the ones between two steps. */
+export async function nextToPlant(ctx: TargetContext, files: readonly FocusFile[], inFlight: ReadonlySet<string>): Promise<Todo | undefined> {
+  return (await lowestPass(ctx, files, inFlight))[0];
+}
+
+/** Invent one file's bugs. Null when the answer was no use: the file is left out. */
+export async function plantOne(ctx: TargetContext, todo: Todo): Promise<Planted | null> {
+  const { file, pass } = todo;
+  await ctx.recorder.event("scan.started", { category: file.category, files: 1, names: [file.path], pass: pass + 1 });
+  try {
+    return { todo, bugs: await inventBugs(ctx, file, todo.serviceId, pass) };
+  } catch (e) {
+    if (!isFileProblem(e)) throw e;
+    await leaveOut(ctx, file.path, e);
+    await saveResult(ctx, todo, undefined, { mutants: 0, missed: 0, jobs: 0 });
+    return null;
+  }
+}
+
+/** Show a file's bugs to the project's tests in `lane`'s own checkout, and save the missed ones as jobs. */
+export async function checkPlanted(lane: TargetContext, { todo, bugs }: Planted): Promise<void> {
+  const { file, pass } = todo;
+  const counts = { mutants: 0, missed: 0, jobs: 0 };
+  let result: PassResult | undefined;
+  try {
+    result = resultOfAi(await askTests(lane, file, await onlyCompiling(lane, bugs)));
+  } catch (e) {
+    if (!isFileProblem(e)) throw e;
+    await leaveOut(lane, file.path, e);
+  }
+  await saveResult(lane, todo, result, counts);
+  if (!result) return;
+  await lane.recorder.event("scan.done", { category: file.category, services: 1, names: [file.path], pass: pass + 1, ...counts });
+  if (counts.jobs === 0) await lane.recorder.event("service.done", { service: file.path });
+}
+
+/** Everything but a stop and a broken connection to the AI is about this one file. */
+const isFileProblem = (e: unknown): boolean => !(e instanceof StopRequested || e instanceof AiInfraError);
+
+/** The AI ranks its bugs by the harm they do, so the first missed ones are the ones to work. */
+const resultOfAi = (bugs: RealisticBug[]): PassResult => ({ bugs, choose: (missed, max) => missed.slice(0, max), exhausted: bugs.length === 0 });
 
 /** One awkward file must not cost the others their turn: it is left out, and the log says why. */
 const leaveOut = (ctx: TargetContext, file: string, error: unknown) =>
@@ -239,18 +303,15 @@ const leaveOut = (ctx: TargetContext, file: string, error: unknown) =>
 
 /** The AI invents the bugs of several files at once; then the project's tests see them one by one. */
 async function plantByAi(ctx: TargetContext, batch: readonly Todo[]): Promise<Map<string, PassResult>> {
-  const passable = (e: unknown) => !(e instanceof StopRequested || e instanceof AiInfraError);
   const invented = await Promise.allSettled(batch.map((t) => inventBugs(ctx, t.file, t.serviceId, t.pass)));
   const results = new Map<string, PassResult>();
   for (const [i, answer] of invented.entries()) {
     const { file } = batch[i] as Todo;
     try {
       if (answer.status === "rejected") throw answer.reason;
-      const bugs = await askTests(ctx, file, await onlyCompiling(ctx, answer.value));
-      // The AI ranks its bugs by the harm they do, so the first missed ones are the ones to work.
-      results.set(file.path, { bugs, choose: (missed, max) => missed.slice(0, max), exhausted: bugs.length === 0 });
+      results.set(file.path, resultOfAi(await askTests(ctx, file, await onlyCompiling(ctx, answer.value))));
     } catch (e) {
-      if (!passable(e)) throw e;
+      if (!isFileProblem(e)) throw e;
       await leaveOut(ctx, file.path, e);
     }
   }
@@ -309,7 +370,7 @@ async function savePass(
   result: PassResult,
   remembered: ReadonlySet<string>,
   allowed: number,
-  counts: { mutants: number; missed: number; jobs: number },
+  counts: PassCounts,
 ): Promise<void> {
   // StrykerJS numbers mutants from zero in every scan, so each pass needs its own prefix.
   const idOf = (m: ScannedMutant) => `${passKey(todo.pass)}:${m.strykerId}`;

@@ -26,7 +26,7 @@ If time runs out, the report covers the files that were scanned.
 - **A job** = one missed bug → one new test.
 - **A session** = all open jobs of one file, given to Tirion together. The Judge decides on each test by itself (3.4), so a weak test costs only its own bug.
 - Bugs still open after the first session get **one more**, with the reasons. Then they are parked.
-- **Lanes:** main works several files at once (`PARALLEL_FILES`, default 3). Each lane has its own checkout and container, so no session or check ever sees another lane's planted bugs. The scan runs ahead in the target's own checkout.
+- **Lanes:** main works several files at once (`PARALLEL_FILES`, default 3). Each lane has its own checkout and container, so no session or check ever sees another lane's planted bugs. Bugs are invented ahead in the target's own checkout, which stays clean; a lane then shows them to the project's tests (steps 7 and 8) and a lane writes the new tests.
 - PRs come before main and run side by side, one slot each. Main starts with the first slot they leave, while the rest and the reviews go on. PRs and lanes together never use more than `PARALLEL_FILES` slots.
 - **Before each session:** plant each of its bugs (3.4, "Planting one mutant") and run the current workbench file. If an earlier new test already catches one, its job is `already_covered` and Tirion does not see it.
 - `MAX_RUN_COST_USD` sends the run to wrap-up when its recorded AI cost reaches that amount.

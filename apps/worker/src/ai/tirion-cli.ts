@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { JsonValue } from "@saboteur/shared";
+import type { AiRole, JsonValue } from "@saboteur/shared";
 import { runProcess } from "../exec/executor.ts";
 import { AiInfraError, AiOutputError, AiTimeout, type AiClient, type AiRequest, type AiResult } from "./client.ts";
 import { SCHEMAS, WRITING_ROLES } from "./roles.ts";
@@ -16,6 +16,8 @@ export interface TirionCliOptions {
   /** `--build-provider-profile`. */
   providerProfile?: string;
   reasoningEffort?: string;
+  /** Another effort for some roles. */
+  effortOf?: Partial<Record<AiRole, string>>;
   /** Run each session in its own container (production). Unset: directly on this machine. */
   container?: TirionContainerOptions;
   /** Where the prompt schema and result files are exchanged; with `container`, a path the host shares. */
@@ -43,7 +45,8 @@ export function buildTirionArgs(req: AiRequest, files: { schema: string; result:
   ];
   if (o.model) args.push("--build-base-model", o.model);
   if (o.providerProfile) args.push("--build-provider-profile", o.providerProfile);
-  if (o.reasoningEffort) args.push("--reasoning-effort", o.reasoningEffort);
+  const effort = o.effortOf?.[req.role] ?? o.reasoningEffort;
+  if (effort) args.push("--reasoning-effort", effort);
   if (!WRITING_ROLES.has(req.role)) for (const t of EDIT_TOOLS) args.push("--deny-tool", t);
   return args;
 }

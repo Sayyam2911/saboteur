@@ -173,6 +173,7 @@ async function makeWorld(ai: AiClient): Promise<World> {
     reportBaseUrl: "https://saboteur.test",
     aiTimeoutSec: 60,
     testTimeoutMs: 30_000,
+    scanConcurrency: 2,
     signals: new RunSignals(),
   };
   return {

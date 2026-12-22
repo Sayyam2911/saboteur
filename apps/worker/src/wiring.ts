@@ -98,6 +98,7 @@ export async function buildRunDeps(db: Q.Db, config: WorkerConfig, repo: Repo, s
     reportBaseUrl: config.reportBaseUrl,
     aiTimeoutSec: config.aiTimeoutSec,
     testTimeoutMs: config.testTimeoutMs,
+    scanConcurrency: Math.max(1, Math.floor(Number(config.runCpus)) || 1),
     signals,
   };
 }

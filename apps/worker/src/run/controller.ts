@@ -53,6 +53,7 @@ export interface RunDeps {
   reportBaseUrl: string | null;
   aiTimeoutSec: number;
   testTimeoutMs: number;
+  scanConcurrency: number;
   signals: RunSignals;
 }
 
@@ -193,6 +194,7 @@ async function openCtx(deps: RunDeps, runId: string, plan: TargetPlan, checkout:
     sleep: deps.sleep,
     aiTimeoutSec: deps.aiTimeoutSec,
     testTimeoutMs: deps.testTimeoutMs,
+    scanConcurrency: deps.scanConcurrency,
   };
 }
 

@@ -30,6 +30,8 @@ export interface TargetContext {
   sleep(ms: number): Promise<void>;
   aiTimeoutSec: number;
   testTimeoutMs: number;
+  /** StrykerJS test runners at once; one per CPU of the run container. */
+  scanConcurrency: number;
 }
 
 /** Thrown to unwind out of the engine when `shouldStop()` turns true in the middle of a wait. */

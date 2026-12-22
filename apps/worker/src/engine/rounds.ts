@@ -3,7 +3,7 @@ import type { Category } from "@saboteur/shared";
 import { nextReadyJob } from "../mutants/plan.ts";
 import type { TargetContext } from "./context.ts";
 import { runJob } from "./job.ts";
-import { listCategoryFiles, scanCategory } from "./scan.ts";
+import { listCategoryFiles, scanNextBatch } from "./scan.ts";
 
 type ServiceRow = Awaited<ReturnType<typeof Q.listServices>>[number];
 
@@ -16,6 +16,8 @@ export type CategoryResult = "complete" | "stopped";
 
 /** A job that is interrupted by something outside the test this many times in a row is parked. */
 const MAX_INFRA_INTERRUPTIONS = 3;
+/** This many failed scans in a row mean something is broken, not one awkward piece of code. */
+const MAX_FAILED_SCANS = 3;
 
 async function pickNext(ctx: TargetContext, service: ServiceRow) {
   const jobs = (await Q.listJobs(ctx.db, ctx.targetId)).filter((j) => j.serviceId === service.id);
@@ -40,8 +42,9 @@ async function pickNext(ctx: TargetContext, service: ServiceRow) {
 }
 
 /**
- * Scan a category, then run rounds: each round gives every service that still has jobs one job,
- * highest priority first, until none are left (docs/03-engine.md 3.2).
+ * Work one category: scan a small batch, run rounds until its jobs are done, scan the next batch.
+ * Each round gives every service that has jobs one job, highest priority first
+ * (docs/03-engine.md 3.1 and 3.2).
  */
 export async function runCategory(
   ctx: TargetContext,
@@ -50,23 +53,24 @@ export async function runCategory(
   hooks: RoundHooks = {},
 ): Promise<CategoryResult> {
   const files = await listCategoryFiles(ctx, pattern);
-  await scanCategory(ctx, category, files);
-
   const interruptions = new Map<string, number>();
+  let failedScans = 0;
   let round = Math.max(0, ...(await Q.listJobs(ctx.db, ctx.targetId)).map((j) => j.round));
   for (;;) {
     const services = (await Q.listServices(ctx.db, ctx.targetId)).filter((s) => s.category === category && !s.roundsDone);
-    if (services.length === 0) return "complete";
-    round++;
+    let worked = false;
     for (const service of services) {
       if (ctx.shouldStop()) return "stopped";
       const next = await pickNext(ctx, service);
       if (!next) {
+        if (!service.scanned) continue; // more of this file is still to be scanned
         await Q.updateService(ctx.db, service.id, { roundsDone: true });
         await ctx.recorder.event("service.done", { service: service.path });
         await hooks.onServiceDone?.(ctx, service);
         continue;
       }
+      if (!worked) round++;
+      worked = true;
       await Q.updateJob(ctx.db, next.id, { round });
       const outcome = await runJob(ctx, next.id);
       if (outcome === "interrupted") {
@@ -81,6 +85,14 @@ export async function runCategory(
         interruptions.delete(next.id);
       }
     }
+    if (worked) continue;
+    if (ctx.shouldStop()) return "stopped";
+    const scan = await scanNextBatch(ctx, category, files);
+    if (scan === "scanned") failedScans = 0;
+    if (scan === "failed" && ++failedScans >= MAX_FAILED_SCANS) throw new Error(`${failedScans} scans in a row failed; see the run log`);
+    if (scan !== "done") continue;
+    const open = (await Q.listServices(ctx.db, ctx.targetId)).some((s) => s.category === category && !s.roundsDone);
+    if (!open) return "complete";
   }
 }
 

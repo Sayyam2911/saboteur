@@ -12,7 +12,7 @@ The engine also needs to check one mutant at a time (the "already covered" check
 
 ## Decision
 
-- **Scan** once per category, with per-test coverage and incremental mode.
+- **Scan** in small batches with per-test coverage, using only the tests that import the scanned files (changed 2026-12-23; first planned as one scan per category, which took too long on ChartDB).
 - **Drop noise:** mutants in logging, metrics, timeouts and message strings, counted in the report as skipped.
 - **One mutant per line** becomes a job straight away; the rest wait behind it.
 - **Two queues:** survived mutants first; no-coverage mutants after, grouped per function into one job.

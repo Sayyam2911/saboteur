@@ -196,14 +196,85 @@ describe("scan and rounds", () => {
   });
 });
 
+describe("scanning in batches", () => {
+  /** Two functions of 100 lines each: two pieces, too big for one batch. */
+  const fn = (name: string) => `export function ${name}(a: number) {\n${"  // line\n".repeat(97)}  return a + 1;\n}\n`;
+  const BIG = "src/big.service.ts";
+
+  it("works the first piece's jobs before it scans the second, and resumes after the pieces it has", async () => {
+    const source = fn("first") + fn("second");
+    const ai: AiClient = { run: async () => ({ output: { result: "UNCATCHABLE", explanation: "x", reason: "same" } }) };
+    fx = await makeFixture(ai, { seedJob: false, files: { [BIG]: source }, servicePath: BIG, workbenchPath: "src/big.service.saboteur.spec.ts" });
+    const f = fx;
+    const jobsAtScan: string[][] = [];
+    f.exec.onStryker = async () => {
+      jobsAtScan.push((await Q.listJobs(f.ctx.db, f.ctx.targetId)).map((j) => j.status));
+      const mutant = (line: number) => ({ id: "0", mutatorName: "ArithmeticOperator", replacement: "a - 1", status: "Survived", location: { start: { line, column: 10 }, end: { line, column: 15 } } });
+      const out = join(f.root, "reports/mutation/mutation.json");
+      await mkdir(dirname(out), { recursive: true });
+      await writeFile(out, JSON.stringify({ files: { [BIG]: { source, mutants: [mutant(jobsAtScan.length === 1 ? 99 : 199)] } } }));
+    };
+    let stop = false;
+    f.ctx.shouldStop = () => stop;
+    const run = f.ctx.recorder.event.bind(f.ctx.recorder);
+    f.ctx.recorder.event = async (type, payload) => {
+      if (type === "scan.done") stop = jobsAtScan.length === 1;
+      return run(type, payload);
+    };
+    expect(await runCategory(f.ctx, "service", "src/**/*.service.ts")).toBe("stopped");
+    const service = async () => (await Q.listServices(f.ctx.db, f.ctx.targetId))[0]!;
+    expect((await service()).scannedPieces).toEqual(["1-100"]);
+    expect((await service()).scanned).toBe(false);
+
+    stop = false;
+    expect(await runCategory(f.ctx, "service", "src/**/*.service.ts")).toBe("complete");
+    expect(jobsAtScan).toHaveLength(2); // the first piece was not scanned again
+    expect(jobsAtScan[1]).not.toContain("pending"); // and its job was done before the second scan
+    expect((await service()).scanned).toBe(true);
+    expect((await service()).mutantsTotal).toBe(2);
+    expect((await Q.listMutants(f.ctx.db, (await service()).id)).map((m) => m.line)).toEqual([99, 199]);
+  });
+});
+
+describe("a scan that fails", () => {
+  const file = (n: string) => `export function ${n}(a: number) {\n${"  // line\n".repeat(147)}  return a + 1;\n}\n`;
+  const setup = async (failing: (scan: number) => boolean) => {
+    const ai: AiClient = { run: async () => Promise.reject(new Error("no job expected")) };
+    fx = await makeFixture(ai, { seedJob: false, files: { "src/a.service.ts": file("a"), "src/b.service.ts": file("b"), "src/c.service.ts": file("c") } });
+    let scan = 0;
+    fx.exec.onStryker = async () => {
+      if (failing(++scan)) return; // no report
+      const out = join(fx!.root, "reports/mutation/mutation.json");
+      await mkdir(dirname(out), { recursive: true });
+      await writeFile(out, JSON.stringify({ files: {} }));
+    };
+    return fx;
+  };
+
+  it("leaves that piece out and goes on once others were scanned", async () => {
+    const f = await setup((n) => n === 2);
+    expect(await runCategory(f.ctx, "service", "src/*.service.ts")).toBe("complete");
+    expect((await Q.listServices(f.ctx.db, f.ctx.targetId)).every((s) => s.scanned)).toBe(true);
+    expect((await Q.listEvents(f.ctx.db, f.ctx.runId)).filter((e) => e.type === "scan.failed")).toHaveLength(1);
+  });
+
+  it("stops the target when the very first scan fails", async () => {
+    const f = await setup(() => true);
+    await expect(runCategory(f.ctx, "service", "src/*.service.ts")).rejects.toThrow("StrykerJS produced no report");
+  });
+});
+
 describe("strykerCommand", () => {
-  it("scans per test and incrementally, with all ranges in one --mutate list", () => {
-    const cmd = strykerCommand("vitest", ["src/a.ts:1-5", "src/b.ts"]);
+  it("scans per test, without tonight's tests, with all ranges in one --mutate list", () => {
+    const cmd = strykerCommand("vitest", ["src/a.ts:1-5", "src/b.ts"], 4, ["src/a.test.ts"]);
     expect(cmd).toContain("--coverageAnalysis perTest");
-    expect(cmd).toContain("--incremental");
     expect(cmd).toContain("--ignoreStatic");
+    expect(cmd).toContain("--concurrency 4");
+    expect(cmd).toContain('--ignorePatterns "**/*.saboteur.test.ts,**/*.saboteur.spec.ts"');
     expect(cmd).toContain('--mutate "src/a.ts:1-5,src/b.ts"');
     expect(cmd.match(/--mutate/g)).toHaveLength(1);
+    expect(cmd).toContain('--testFiles "src/a.test.ts"');
     expect(cmd).not.toContain("jsonReporter");
+    expect(strykerCommand("vitest", ["src/a.ts"], 2)).not.toContain("--testFiles");
   });
 });

@@ -33,19 +33,7 @@ export function parseChangedLines(diff: string): ChangedLines {
   return out;
 }
 
-/** StrykerJS `--mutate` values: whole files, or `file:start-end` for each changed range. */
-export function mutatePatterns(files: readonly string[], changed: ChangedLines | null): string[] {
-  if (!changed) return [...files];
-  const out: string[] = [];
-  for (const f of files) {
-    const ranges = changed.get(f);
-    if (!ranges) continue;
-    for (const r of ranges) out.push(`${f}:${r.start}-${r.end}`);
-  }
-  return out;
-}
-
-/** Does a mutant at `line` fall in the changed lines? Used when Stryker ran on whole files. */
+/** Does a mutant at `line` fall in one of the ranges? */
 export function inRanges(line: number, ranges: readonly LineRange[]): boolean {
   return ranges.some((r) => line >= r.start && line <= r.end);
 }

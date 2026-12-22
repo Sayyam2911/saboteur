@@ -87,6 +87,8 @@ export function describeEvent(type: string, payload: unknown): { text: string; t
       return { text: `Planting bugs in ${str(payload, "category") || "the code"}s.`, tone: "plain" };
     case "scan.done":
       return { text: `Scan of ${str(payload, "category") || "the code"}s done.`, tone: "plain" };
+    case "scan.failed":
+      return { text: "One piece of code could not be scanned. Moving on without it.", tone: "bad" };
     case "job.started":
       return { text: `Hunting a bug in ${file(str(payload, "service"))}.`, tone: "plain" };
     case "try.started":

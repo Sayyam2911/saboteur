@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runOmegaDurableTaskEpoch } from "@future-agi/omega-core";
 import { createTestDb } from "@saboteur/db/testing";
 import type { Db } from "@saboteur/db";
-import { Git, inRanges, mutatePatterns, parseChangedLines } from "../src/git/git.ts";
+import { changedPiece, mutatePatterns } from "../src/engine/pieces.ts";
+import { Git, inRanges, parseChangedLines } from "../src/git/git.ts";
 import { LocalExecutor } from "../src/exec/executor.ts";
 import { PostgresDurableTaskJournalStore } from "../src/omega/journal-store.ts";
 
@@ -111,8 +112,7 @@ describe("git helpers", () => {
 
   it("builds Stryker --mutate patterns", () => {
     const changed = parseChangedLines(diff);
-    expect(mutatePatterns(["src/a.ts", "src/c.ts"], changed)).toEqual(["src/a.ts:4-5", "src/a.ts:12-12"]);
-    expect(mutatePatterns(["src/a.ts", "src/c.ts"], null)).toEqual(["src/a.ts", "src/c.ts"]);
+    expect(mutatePatterns([changedPiece("src/a.ts", changed.get("src/a.ts")!)])).toEqual(["src/a.ts:4-5", "src/a.ts:12-12"]);
     expect(inRanges(5, changed.get("src/a.ts")!)).toBe(true);
     expect(inRanges(6, changed.get("src/a.ts")!)).toBe(false);
   });

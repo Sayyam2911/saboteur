@@ -153,6 +153,7 @@ export async function makeFixture(ai: AiClient, opts: FixtureOptions = {}): Prom
     sleep: async () => {},
     aiTimeoutSec: 60,
     testTimeoutMs: 30_000,
+    scanConcurrency: 2,
   };
   return { ctx, exec, root, jobId: job?.id ?? "", serviceId: service?.id ?? "", close };
 }

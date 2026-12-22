@@ -118,6 +118,8 @@ export const services = pgTable(
     roundsDone: boolean("rounds_done").notNull().default(false),
     /** Set when the scan of this service finished, so a resumed run does not scan it again. */
     scanned: boolean("scanned").notNull().default(false),
+    /** Keys of the file's pieces scanned so far (engine/pieces.ts); `scanned` is set with the last one. */
+    scannedPieces: jsonb("scanned_pieces").$type<string[]>().notNull().default([]),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("services_target_path").on(t.targetId, t.path)],

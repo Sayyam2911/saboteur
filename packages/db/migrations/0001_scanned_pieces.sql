@@ -1,0 +1,1 @@
+ALTER TABLE "services" ADD COLUMN "scanned_pieces" jsonb DEFAULT '[]'::jsonb NOT NULL;

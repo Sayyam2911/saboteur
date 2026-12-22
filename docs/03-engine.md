@@ -9,7 +9,12 @@ See [ADR-0012](adr/0012-mutant-selection-and-planting.md).
 1. **Baseline:** install dependencies and run the existing tests. If any fail, stop the target and say so in the report. New tests can't be judged against a broken starting point.
 2. **Which lines:** main on its first run: every line. Main later: lines added or changed since `last_scanned_main_sha`. A PR: lines the PR changed against its base.
 3. **Categories, in order:** services, then controllers, then helpers. Each is a file pattern in settings. Defaults: `src/**/*.service.ts`, `src/**/*.controller.ts`, `src/**/{helpers,utils}/**/*.ts`.
-4. **Scan:** one StrykerJS run per category, with `--mutate` listing the category's files and the chosen line ranges, so the files share one dry run. Settings: `coverageAnalysis: "perTest"` (records which existing tests cover each mutant, used in 3.3), `--ignoreStatic` (skips mutants in code that runs only once at import: each would need the whole test suite; on ChartDB 49 of 723 mutants were estimated at 84% of the scan time) and `--incremental` (a scan cut short by a crash or kill keeps its finished part; see [06-durability.md](06-durability.md)). Results are saved per mutant.
+4. **Scan, in small batches:** each file is cut into pieces of about 120 lines, between statements or class members (StrykerJS only keeps mutants that lie fully inside a line range). One StrykerJS run covers a batch of about 150 lines: the first piece of every file, then the second, and so on. When the jobs of a batch are done, the next batch is scanned, so the AI starts after minutes and nothing is scanned that the night has no time for.
+   - `--testFiles`: only the tests that import the scanned files directly. On ChartDB this cut the first test pass from 87 to 3 seconds for one file. Files that no test imports are scanned last, with every test that loads them.
+   - `coverageAnalysis: "perTest"` records which existing tests cover each mutant (used in 3.3).
+   - `--ignoreStatic` skips mutants in code that runs only once at import: each would need the whole test run.
+   - Saboteur's own new tests are kept out of the scan, so the "before" rate is the project's own.
+   - The first scan failing stops the target. Later, a batch that fails is left out and the night goes on; three in a row stop the target.
 5. **Noise filter (arid code):** mutants that no sensible test should check are never planted or are dropped before they become jobs:
    - inside logging, metrics and tracing calls (`console.*`, `logger.*` and patterns in settings);
    - timeout, retry and delay values;
@@ -24,7 +29,7 @@ See [ADR-0012](adr/0012-mutant-selection-and-planting.md).
    2. everything else;
    3. last: arithmetic (`ArithmeticOperator`), increments (`UpdateOperator`) and remaining string literals (`StringLiteral`).
 
-A category is fully scanned before its rounds start. The next category is scanned when the previous one has no jobs left.
+The next category starts when the previous one is fully scanned and has no jobs left. If time runs out first, the report covers the pieces that were scanned.
 
 ## 3.2 Rounds and jobs
 

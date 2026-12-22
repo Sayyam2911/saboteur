@@ -115,7 +115,6 @@ async function mergeService(ctx: TargetContext, service: ServiceRow): Promise<Me
   const markMerged = async () => {
     outcome.merged = live.map((t) => t.name);
     await rm(join(ctx.root, service.workbenchPath as string), { force: true });
-    await recorder.event("merge.done", { service: service.path, file: realFile, tests: outcome.merged });
   };
 
   // No real test file: the workbench is renamed to the project's usual name.

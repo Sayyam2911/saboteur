@@ -136,6 +136,7 @@ describe("runTarget", () => {
     expect([service?.mutantsTotal, service?.caughtBefore, service?.caughtAfter]).toEqual([1, 0, 1]);
     const events = (await Q.listEvents(f.ctx.db, f.ctx.runId)).map((e) => e.type);
     expect(events).toEqual(expect.arrayContaining(["baseline.passed", "scan.done", "test.accepted", "merge.done", "push.done", "pr.opened", "target.done"]));
+    expect(events.filter((e) => e === "merge.done")).toHaveLength(1);
   });
 
   it("pushes without SonarQube when it is unavailable, and records that", async () => {

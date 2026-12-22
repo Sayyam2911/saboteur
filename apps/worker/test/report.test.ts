@@ -100,6 +100,7 @@ describe("rendering", () => {
     const body = renderMainPrBody(await buildReport(f.ctx.db, f.ctx.runId), "https://saboteur.test/runs/1");
     expect(body).toContain("up from **50%**");
     expect(body).toContain("**83%**");
+    expect(body).toMatch(/of the bugs planted in the (one file|[1-9]\d* files) checked tonight/);
     expect(body).toContain("| 1 (main) · 1 (PRs) | 1 | 1 |");
     expect(body).toContain("allows a refund equal to the payment");
     expect(body).toContain("Left out of the percentage: 1 as noise");

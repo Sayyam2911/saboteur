@@ -47,6 +47,13 @@ describe("workbench file name", () => {
     expect(workbenchPathFor("lib/ui/a.ts", null, ["test/x/b.spec.ts", "test/c.spec.ts"])).toBe("test/ui/a.saboteur.spec.ts");
   });
 
+  it("uses the tests folder beside the code when the project keeps its tests there", () => {
+    const tests = ["src/x/__tests__/x-core.test.ts", "src/y/__tests__/y.test.ts", "src/z.test.ts"];
+    expect(workbenchPathFor("src/x/x.ts", null, tests)).toBe("src/x/__tests__/x.saboteur.test.ts");
+    expect(workbenchPathFor("src/new/a.ts", null, tests)).toBe("src/new/__tests__/a.saboteur.test.ts");
+    expect(workbenchPathFor("src/a.ts", null, tests)).toBe("src/a.saboteur.test.ts");
+  });
+
   it("stays next to the service when only the end-to-end tests have their own folder", () => {
     expect(workbenchPathFor("src/a.ts", null, ["test/e2e/a.test.ts", "test/e2e/b.test.ts", "src/b.spec.ts"])).toBe("src/a.saboteur.spec.ts");
     expect(workbenchPathFor("src/a.ts", null)).toBe("src/a.saboteur.spec.ts");

@@ -171,9 +171,13 @@ export async function buildReport(db: Q.Db, runId: string, ending: { status?: st
 function headlineSentence(r: Report): string {
   const { before, after } = r.headline;
   if (after === null) return "Nothing was scanned tonight.";
+  // The percentage says nothing about files the night didn't reach.
+  const checked = new Set(r.services.filter((s) => s.mutantsTotal > 0).map((s) => s.path)).size;
+  const files = checked === 1 ? "one file" : `${checked} files`;
+  const where = `the bugs planted in the ${files} checked tonight`;
   return before === null || before === after
-    ? `Your tests catch **${after}%** of planted bugs.`
-    : `Your tests now catch **${after}%** of planted bugs, up from **${before}%**.`;
+    ? `Your tests catch **${after}%** of ${where}.`
+    : `Your tests now catch **${after}%** of ${where}, up from **${before}%**.`;
 }
 
 function skippedLine(r: Report): string {
@@ -210,7 +214,7 @@ export function renderMainPrBody(r: Report, reportUrl: string | null, sonarGate:
   const skipped = skippedLine(r);
   if (skipped) lines.push(skipped, "");
   if (r.status === "partial") lines.push("This night ended at the time limit; the rest continues next night.", "");
-  if (sonarGate === "OK") lines.push("SonarQube checked every new test and its quality gate passes.", "");
+  if (sonarGate === "OK") lines.push("SonarQube's quality gate passes with the new tests in it.", "");
   if (sonarGate === "ERROR") lines.push("**SonarQube's quality gate fails on this branch. Look at it before you merge.**", "");
   if (reportUrl) lines.push(`[Full report](${reportUrl})`);
   return lines.join("\n").trimEnd();

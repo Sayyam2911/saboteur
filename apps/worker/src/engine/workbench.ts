@@ -32,6 +32,14 @@ export function isWorkbenchFile(rel: string): boolean {
   return WORKBENCH_FILE.test(rel);
 }
 
+/** Folder names that hold the tests right beside the code they cover: `lib/__tests__/a.test.ts`. */
+const BESIDE = ["__tests__", "tests"];
+
+/** The folder beside the code that these tests live in, if most of them do. */
+function besideFolder(tests: readonly string[]): string | undefined {
+  return BESIDE.find((name) => tests.filter((f) => f.includes(`/${name}/`)).length * 2 > tests.length);
+}
+
 /** Where a tests folder may mirror the service: `test/lib/a` or `test/a` for `lib/a/x.ts`. */
 function mirroredDirs(testRoot: string, serviceDir: string): string[] {
   const inner = serviceDir.split("/").slice(1).join("/");
@@ -42,7 +50,7 @@ function mirroredDirs(testRoot: string, serviceDir: string): string[] {
 export async function findExistingTestFile(root: string, servicePath: string): Promise<string | null> {
   const dir = posix.dirname(servicePath);
   const name = stem(servicePath);
-  const dirs = [dir, posix.join(dir, "__tests__"), posix.join(dir, "tests")];
+  const dirs = [dir, ...BESIDE.map((name) => posix.join(dir, name))];
   for (const testRoot of TEST_ROOTS) dirs.push(...mirroredDirs(testRoot, dir), testRoot);
   for (const base of new Set(dirs)) {
     for (const suffix of TEST_SUFFIXES) {
@@ -63,6 +71,11 @@ export function workbenchPathFor(servicePath: string, existingTestFile: string |
   const dir = posix.dirname(servicePath);
   const tests = projectFiles.filter((f) => UNIT_TEST.test(f) && !END_TO_END.test(f) && !isWorkbenchFile(f));
   const ending = tests.filter((f) => endingOf(f) === "test").length * 2 > tests.length ? "test" : "spec";
+  // The tests of this very folder say more than the project's average.
+  const near = tests.filter((f) => [dir, ...BESIDE.map((name) => posix.join(dir, name))].includes(posix.dirname(f)));
+  const beside = besideFolder(near.length > 0 ? near : tests);
+  if (beside) return workbenchIn(posix.join(dir, beside), servicePath, ending);
+  if (near.length > 0) return workbenchIn(dir, servicePath, ending);
   const testRoot = TEST_ROOTS.find((r) => tests.filter((f) => f.startsWith(`${r}/`)).length * 2 > tests.length);
   if (!testRoot) return workbenchIn(dir, servicePath, ending);
   const [full, inner] = mirroredDirs(testRoot, dir) as [string, string];

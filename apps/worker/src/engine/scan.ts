@@ -209,7 +209,7 @@ export async function scanNextBatch(ctx: TargetContext, files: readonly FocusFil
   const byAi = ctx.bugPlanter === "ai";
   const batch = (tested.length > 0 && !byAi ? tested : now).slice(0, byAi ? FILES_PER_PLANTING : FILES_PER_SCAN);
 
-  await recorder.event("scan.started", { category: batch[0]!.file.category, files: batch.length, pass: pass + 1 });
+  await recorder.event("scan.started", { category: batch[0]!.file.category, files: batch.length, names: batch.map((t) => t.file.path), pass: pass + 1 });
   const nothingYet = ![...services.values()].some((s) => s.scannedPieces.length > 0);
   const results = byAi ? await plantByAi(ctx, batch) : await plantByStryker(ctx, batch, nothingYet);
 
@@ -229,7 +229,7 @@ export async function scanNextBatch(ctx: TargetContext, files: readonly FocusFil
       });
     });
   }
-  await recorder.event("scan.done", { category: batch[0]!.file.category, services: results.size, pass: pass + 1, ...counts });
+  await recorder.event("scan.done", { category: batch[0]!.file.category, services: results.size, names: [...results.keys()], pass: pass + 1, ...counts });
   return results.size === 0 ? "failed" : "scanned";
 }
 

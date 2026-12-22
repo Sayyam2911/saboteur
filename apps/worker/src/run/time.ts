@@ -24,6 +24,15 @@ function offsetMs(at: Date, timeZone: string): number {
   return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi, p.s) - Math.floor(at.getTime() / 1000) * 1000;
 }
 
+/** `yyyy-mm-dd hh:mm:ss +05:30`: the wall clock in a zone, with its offset so it means one instant. */
+export function localStamp(at: Date, timeZone: string): string {
+  const p = partsIn(at, timeZone);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const offset = Math.round(offsetMs(at, timeZone) / 60_000);
+  const ahead = Math.abs(offset);
+  return `${p.y}-${two(p.mo)}-${two(p.d)} ${two(p.h)}:${two(p.mi)}:${two(p.s)} ${offset < 0 ? "-" : "+"}${two(Math.floor(ahead / 60))}:${two(ahead % 60)}`;
+}
+
 /**
  * The next time the wall clock in `timeZone` reads `hhmm` ("01:00"), strictly after `after`.
  * Handles zones with and without daylight saving by correcting the offset at the target instant.

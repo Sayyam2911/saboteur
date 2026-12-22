@@ -45,7 +45,7 @@ const shutdown = async (signal: string) => {
   }
   stopping = true;
   log(`${signal}: stopping; an unfinished run resumes when the worker starts again`);
-  await worker.stop();
+  await worker.stop(signal);
   await handle.close().catch(() => {});
   // Under Docker stdout is a pipe, written asynchronously: flush it so the last lines reach
   // `docker compose logs` before the process ends.

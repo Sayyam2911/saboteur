@@ -25,9 +25,11 @@ const TIMELINE_TYPES = new Set([
 const pct = (n: number, d: number): number | null => (d > 0 ? Math.round((n / d) * 100) : null);
 const targetLabel = (kind: string, pr: number | null): string => (kind === "main" ? "main" : `PR #${pr}`);
 
-export async function buildReport(db: Q.Db, runId: string): Promise<Report> {
-  const run = await Q.getRun(db, runId);
-  if (!run) throw new Error(`run ${runId} not found`);
+/** `ending` is how a run that is still open is about to end: its status is saved after its report. */
+export async function buildReport(db: Q.Db, runId: string, ending: { status?: string; endedAt?: Date } = {}): Promise<Report> {
+  const saved = await Q.getRun(db, runId);
+  if (!saved) throw new Error(`run ${runId} not found`);
+  const run = { ...saved, ...ending };
   const repo = await Q.getRepository(db, run.repositoryId);
   const repoName = repo ? `${repo.owner}/${repo.name}` : "";
   const targets = await Q.listTargets(db, runId);

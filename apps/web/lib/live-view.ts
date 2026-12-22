@@ -75,6 +75,8 @@ export function describeEvent(type: string, payload: unknown): { text: string; t
       return { text: "The night begins.", tone: "plain" };
     case "worker.resumed":
       return { text: "Worker came back and picked up where it stopped.", tone: "good" };
+    case "worker.stopped":
+      return { text: "Worker stopped. It carries on when it starts again.", tone: "bad" };
     case "run.planned":
       return { text: "Planned the night's targets.", tone: "plain" };
     case "target.started":

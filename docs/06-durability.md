@@ -11,7 +11,12 @@ After **every step**, two records are written:
 
 Steps include: scan result per service, round plan, job start, each try and its Judge result, test accepted, Bug Analyst write-up, SonarQube result, merge, push, comment.
 
-The same events are appended to a readable log in `runs/<run-id>/run.log`, which is the evidence for the hackathon's unattended-run requirement.
+The same events are appended to files in `runs/<run-id>/`, which are the evidence for the hackathon's unattended-run requirement:
+
+- `run.log`: one line per event for people: local time with its UTC offset, who acted, and what happened. When nothing else happens for two minutes, a "still working" line says how far the run is. The last line sums up the run: its length, files, tests, recorded AI cost, restarts, and how many commands a person sent.
+- `events.jsonl`: the same events in full, with UTC times.
+
+Every time comes from the database's clock. "Still working" and "session started" lines are only in the files, not in the `events` table. A run counts as open until its report and closing line are saved. A clean stop writes a `worker.stopped` line; a hard kill can't, so the `worker.resumed` line says how long the log was silent. On the VM the folder is `/var/lib/saboteur/runs`; copy the run's folder into `runs/` in this repository and commit it unedited.
 
 ## 6.2 Resuming
 

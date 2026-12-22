@@ -91,6 +91,22 @@ describe("Worker", () => {
     await x.worker.whenIdle();
   });
 
+  it("writes into the run's log that a person sent a command, and that the process stopped", async () => {
+    const x = (h = await setup());
+    const run = await Q.createRun(x.db, { repositoryId: x.repoId, trigger: "manual", status: "queued" });
+    x.gate.open = false;
+    await x.worker.start();
+    await Q.enqueueCommand(x.db, { repositoryId: x.repoId, type: "stop_run" });
+    await x.worker.pump();
+    await x.worker.stop("SIGTERM");
+    const saved = (await Q.listEvents(x.db, run.id)).map((e) => [e.type, e.payload]);
+    expect(saved).toEqual([["command.received", { command: "stop_run" }], ["worker.stopped", { signal: "SIGTERM" }]]);
+    x.gate.open = true;
+    await x.worker.whenIdle();
+    await x.worker.stop("SIGTERM"); // no run is going: nothing to write
+    expect(await Q.listEvents(x.db, run.id)).toHaveLength(2);
+  });
+
   it("puts picked commands back after a crash so no click is lost", async () => {
     const x = (h = await setup());
     await Q.enqueueCommand(x.db, { repositoryId: x.repoId, type: "run_now" });

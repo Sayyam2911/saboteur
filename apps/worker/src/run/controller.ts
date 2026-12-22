@@ -7,7 +7,7 @@ import {
   type OmegaDurableTaskStepDefinition,
 } from "@future-agi/omega-core";
 import * as Q from "@saboteur/db";
-import { resolveSettings, type JsonValue, type RunStatus } from "@saboteur/shared";
+import { TERMINAL_JOB_STATUSES, resolveSettings, type JsonValue, type RunStatus } from "@saboteur/shared";
 import type { AiClient } from "../ai/client.ts";
 import type { BugPlanter, TargetContext } from "../engine/context.ts";
 import { reviewPr, recheckEarlierTests, type Rechecked } from "../engine/pr-review.ts";
@@ -60,6 +60,8 @@ export interface RunDeps {
   parallelFiles: number;
   /** Recorded AI cost, in dollars, at which a run goes to wrap-up. Null: no limit. */
   maxRunCost: number | null;
+  /** How long the run's log may stay quiet before a "still working" line. Default two minutes. */
+  quietMs?: number;
   signals: RunSignals;
 }
 
@@ -79,6 +81,8 @@ interface TargetPlan {
 }
 
 const MAX_TARGET_ATTEMPTS = 3;
+/** A long AI session logs nothing until it ends: after this long without a line, one says how far the run is. */
+const QUIET_MS = 2 * 60_000;
 const FINISHED_TARGET = ["pushed", "done", "skipped", "baseline_failed"];
 const json = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value ?? null)) as JsonValue;
 
@@ -200,11 +204,50 @@ async function gateStatus(db: Q.Db, runId: string, targetId: string): Promise<st
   return last ? String((last.payload as { status?: unknown }).status) : null;
 }
 
+/** The run's journal: the `events` table and its folder in `runs/`. */
+export function openRecorder(deps: Pick<RunDeps, "db" | "repo" | "logsRoot">, runId: string): Recorder {
+  return new Recorder(deps.db, runId, deps.logsRoot ? join(deps.logsRoot, runId) : null, {
+    timeZone: resolveSettings(deps.repo.settings).timezone,
+    title: `${deps.repo.owner}/${deps.repo.name}`,
+  });
+}
+
+/** How far the run is, for the log. */
+async function progressOf(db: Q.Db, runId: string) {
+  const counts = await Q.jobCounts(db, runId);
+  const finished = (await Q.listEvents(db, runId)).filter((e) => e.type === "service.done");
+  return {
+    files: new Set(finished.map((e) => (e.payload as { service?: unknown }).service)).size,
+    total: Object.values(counts).reduce((a, b) => a + b, 0),
+    done: TERMINAL_JOB_STATUSES.reduce((n, s) => n + (counts[s] ?? 0), 0),
+    accepted: counts.accepted ?? 0,
+  };
+}
+
+const secondsBetween = (from: Date, to: Date): number => Math.max(0, Math.round((to.getTime() - from.getTime()) / 1000));
+
+/** What the last line of the log says about the whole run: its length, restarts and human hands. */
+async function wholeRun(db: Q.Db, runId: string, spending: Spending) {
+  const events = await Q.listEvents(db, runId);
+  const count = (type: string) => events.filter((e) => e.type === type).length;
+  const [first] = events;
+  return {
+    seconds: first ? secondsBetween(first.at, await Q.databaseTime(db)) : 0,
+    ...(await progressOf(db, runId)),
+    cost: spending.total,
+    restarts: count("worker.resumed"),
+    commands: count("command.received"),
+  };
+}
+
 /** Logs every AI session with its role, length and usage, whatever part of the night started it. */
 function recordedAi(ai: AiClient, recorder: Recorder, spending: Spending): AiClient {
   return {
     run: async (request) => {
       const startedAt = Date.now();
+      const session = { role: request.role };
+      recorder.sessions.add(session);
+      await recorder.aside("ai.started", session);
       const seconds = () => Math.round((Date.now() - startedAt) / 1000);
       try {
         const res = await ai.run(request);
@@ -214,6 +257,8 @@ function recordedAi(ai: AiClient, recorder: Recorder, spending: Spending): AiCli
       } catch (e) {
         await recorder.event("ai.session", { role: request.role, seconds: seconds(), error: (e as Error).message.slice(0, 200) });
         throw e;
+      } finally {
+        recorder.sessions.delete(session);
       }
     },
   };
@@ -451,11 +496,34 @@ export async function executeRun(deps: RunDeps, runId: string): Promise<RunStatu
     await Q.updateRun(db, runId, { status: "preparing", startedAt: started, deadlineAt: deadline, logPath: logDir, omegaRunId: runId });
   }
   deps.signals.stop = run.stopRequested || deps.signals.stop;
-  const recorder = new Recorder(db, runId, logDir);
-  await recorder.event(resumed ? "worker.resumed" : "run.started", { trigger: run.trigger, deadline: deadline.toISOString() });
+  const recorder = openRecorder(deps, runId);
+  const limits = { trigger: run.trigger, deadline: deadline.toISOString() };
+  if (resumed) {
+    const last = (await Q.recentEvents(db, runId, 1))[0];
+    const silentSeconds = last ? secondsBetween(last.at, await Q.databaseTime(db)) : null;
+    await recorder.event("worker.resumed", { ...limits, silentSeconds, ...(await progressOf(db, runId)) });
+  } else await recorder.event("run.started", limits);
+  const spending = await Spending.of(db, runId);
+  const quietMs = deps.quietMs ?? QUIET_MS;
+  const progress = setInterval(() => {
+    if (recorder.quietFor() < quietMs) return;
+    const now = { seconds: secondsBetween(started, deps.now()), cost: spending.total, sessions: [...recorder.sessions].map((s) => s.role) };
+    // Only a line in the log: when the database cannot be reached, the work itself says so.
+    void progressOf(db, runId).then((p) => recorder.aside("run.progress", { ...now, ...p })).catch(() => {});
+  }, quietMs / 4);
+  try {
+    return await workNight(deps, runId, recorder, spending, deadline);
+  } finally {
+    clearInterval(progress);
+  }
+}
+
+/** The night itself, once its journal is open: plan, work every target, report. */
+async function workNight(deps: RunDeps, runId: string, recorder: Recorder, spending: Spending, deadline: Date): Promise<RunStatus> {
+  const { db } = deps;
+  const settings = resolveSettings(deps.repo.settings);
 
   const wrapUpAt = deadline.getTime() - settings.wrapUpMinutes * 60_000;
-  const spending = await Spending.of(db, runId);
   let limitLogged = false;
   const overBudget = () => {
     if (deps.maxRunCost === null || spending.total < deps.maxRunCost) return false;
@@ -475,10 +543,11 @@ export async function executeRun(deps: RunDeps, runId: string): Promise<RunStatu
   if (prepare.receipt.status !== "succeeded") {
     const error = prepare.receipt.steps.find((s) => s.status === "failed")?.error ?? "unknown";
     await Q.updateRun(db, runId, { status: "failed", endedAt: deps.now() });
-    await recorder.event("run.finished", { status: "failed", error });
+    await recorder.event("run.finished", { status: "failed", error, ...(await wholeRun(db, runId, spending)) });
     throw new Error(`could not plan the night: ${error}`);
   }
   const plans = resultOf<TargetPlan[]>(prepare.receipt, "plan") ?? [];
+  for (const p of plans) recorder.name(p.id, p.kind === "main" ? "main" : `PR #${p.prNumber}`);
   await Q.updateRun(db, runId, { status: "working" });
   await recorder.event("run.planned", { targets: plans.map((p) => ({ kind: p.kind, pr: p.prNumber, skip: p.skip })) });
 
@@ -503,29 +572,33 @@ export async function executeRun(deps: RunDeps, runId: string): Promise<RunStatu
   }
 
   const status = await finalStatus(deps, runId);
+  // The status comes last: a run counts as open until its report and its closing line are saved, so
+  // a stop during the Reporter's session is picked up again like any other.
+  const close = async (report: JsonValue | null) => {
+    await recorder.event("run.finished", { status, ...(await wholeRun(db, runId, spending)) });
+    await Q.updateRun(db, runId, { status, endedAt: deps.now(), ...(report === null ? {} : { report }) });
+  };
   const finish = await runPhase(deps, runId, "finish", [
     {
       stepId: "report",
       stepKind: "activity",
       input: { runId },
       handler: async () => {
-        await Q.updateRun(db, runId, { status, endedAt: deps.now() });
-        const report = await buildReport(db, runId);
+        const report = await buildReport(db, runId, { status, endedAt: deps.now() });
         const dir = await mkdtemp(join(tmpdir(), "saboteur-reporter-"));
         try {
           Object.assign(report, await runReporter(db, recordedAi(deps.ai, recorder, spending), runId, report, dir, deps.aiTimeoutSec, deps.sleep));
         } finally {
           await rm(dir, { recursive: true, force: true });
         }
-        await Q.updateRun(db, runId, { report: json(report) });
-        await recorder.event("run.finished", { status });
+        await close(json(report));
         return { result: { status } };
       },
     },
   ]);
   if (finish.receipt.status !== "succeeded") {
     await recorder.event("run.report_failed", { error: finish.receipt.steps.find((s) => s.status === "failed")?.error ?? "" });
-    await Q.updateRun(db, runId, { status, endedAt: deps.now() });
+    await close(null);
   }
   return status;
 }

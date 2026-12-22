@@ -576,6 +576,12 @@ export async function latestHeartbeat(db: Db) {
   return row ?? null;
 }
 
+/** The database's clock, which gives every event its time. */
+export async function databaseTime(db: Db): Promise<Date> {
+  const [row] = await db.select({ ms: sql`extract(epoch from clock_timestamp()) * 1000`.mapWith(Number) }).from(sql`(select 1) as one`);
+  return new Date(one(row ? [row] : [], "time").ms);
+}
+
 /** The newest events of a run, newest first; `after` returns only those later than it. */
 export async function recentEvents(db: Db, runId: string, limit = 40, after?: Date) {
   const where = after ? and(eq(s.events.runId, runId), sql`${s.events.at} > ${after}`) : eq(s.events.runId, runId);

@@ -5,6 +5,7 @@ import { omegaDurableTaskStepIdempotencyKey } from "@future-agi/omega-core";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Q from "@saboteur/db";
 import { createTestDb } from "@saboteur/db/testing";
+import { byCodeUnit } from "@saboteur/shared";
 import { AiInfraError, type AiClient, type AiRequest, type AiResult } from "../src/ai/client.ts";
 import { FixtureAi, type Fixture as AiFixture } from "../src/ai/fake.ts";
 import { LocalEnvironment, type Checkout, type CheckoutSpec, type RunEnvironment } from "../src/env/environment.ts";
@@ -237,7 +238,24 @@ describe("executeRun", () => {
     expect(w.gh.pulls[0]?.body).toContain("[Full report](https://saboteur.test/runs/");
     expect((await Q.getRepository(w.deps.db, w.deps.repo.id))?.lastScannedMainSha).toBe(w.gh.mainSha);
     expect(w.env.releases).toHaveLength(1);
-    expect(await readFile(join(w.logs, runId, "run.log"), "utf8")).toContain("run.started");
+    const log = (await readFile(join(w.logs, runId, "run.log"), "utf8")).trimEnd().split("\n");
+    expect(log[0]).toBe("# Saboteur run log: o/r");
+    const lines = log.filter((l) => !l.startsWith("#"));
+    for (const l of lines) expect(l).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \+05:30 {2}\S+ +\S/);
+    const times = lines.map((l) => l.slice(0, 19));
+    expect(times).toEqual([...times].sort(byCodeUnit));
+    expect(lines[0]).toContain("Run started (nightly)");
+    expect(lines.join("\n")).toContain("Started on main");
+    expect(lines.join("\n")).toContain(`New test for ${SERVICE_PATH}: "${NAME}"`);
+    expect(lines.at(-1)).toContain("Run finished (complete)");
+    expect(lines.at(-1)).toContain("no commands from a person");
+    // The raw file and the database hold the same events at the same times.
+    const raw = (await readFile(join(w.logs, runId, "events.jsonl"), "utf8")).trimEnd().split("\n").map((l) => JSON.parse(l) as { at: string; type: string });
+    const saved = await Q.listEvents(w.deps.db, runId);
+    const asides = ["ai.started", "run.progress"]; // only in the files
+    expect(raw.filter((e) => !asides.includes(e.type)).map((e) => [e.at, e.type])).toEqual(saved.map((e) => [e.at.toISOString(), e.type]));
+    expect(raw.filter((e) => e.type === "ai.started")).toHaveLength(2);
+    expect(lines).toHaveLength(raw.length);
 
     // Next night: nothing changed on main, so no AI work and no new PR.
     const modelCalls = ai.calls.length;
@@ -313,7 +331,37 @@ describe("executeRun", () => {
     const types = await events(w, runId);
     expect(types).toContain("worker.resumed");
     expect(types.filter((t) => t === "run.started")).toHaveLength(1);
+    const log = await readFile(join(w.logs, runId, "run.log"), "utf8");
+    expect(log.match(/^# Saboteur run log/gm)).toHaveLength(1); // the same file goes on
+    expect(log).toMatch(/Picked up again from the last saved step, \d+s after the last entry: 1 new test accepted, 1 of 1 missed bug settled/);
+    expect(log).toContain("picked up again 1 time");
     expect((await Q.getRun(w.deps.db, runId))?.status).toBe("complete");
+  });
+
+  it("stays open until its report is saved, so a kill during the Reporter's session loses nothing", async () => {
+    const inner = new FixtureAi([WRITER, REPORTER]);
+    let reported = () => {};
+    const reporting = new Promise<void>((resolve) => (reported = resolve));
+    const ai: AiClient = {
+      run: async (r) => {
+        if (r.role !== "reporter") return inner.run(r);
+        reported();
+        return new Promise<AiResult>(() => {}); // the process dies in the middle of this session
+      },
+    };
+    const w = (world = await makeWorld(ai));
+    const runId = await w.newRun();
+    void executeRun({ ...w.deps, quietMs: 40 }, runId);
+    await reporting;
+    expect((await Q.findUnfinishedRun(w.deps.db, w.deps.repo.id))?.id).toBe(runId);
+    const logFile = join(w.logs, runId, "run.log");
+    await expect.poll(async () => readFile(logFile, "utf8")).toMatch(/Still working after .*1 AI session running \(reporter\)/);
+
+    expect(await executeRun({ ...w.deps, ai: inner, signals: new RunSignals() }, runId)).toBe("complete");
+    const run = (await Q.getRun(w.deps.db, runId))!;
+    expect(run.report).toMatchObject({ status: "complete", headlineCaption: "Boundary checks were missing." });
+    expect((await events(w, runId)).filter((t) => t === "run.finished")).toHaveLength(1);
+    expect(w.gh.pulls).toHaveLength(1);
   });
 
   it("starts a new epoch when a target's work fails, and carries on from the database", async () => {

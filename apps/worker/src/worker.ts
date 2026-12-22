@@ -1,8 +1,9 @@
 import * as Q from "@saboteur/db";
 import { resolveSettings } from "@saboteur/shared";
-import { RunSignals, executeRun, type RunDeps } from "./run/controller.ts";
+import { RunSignals, executeRun, openRecorder, type RunDeps } from "./run/controller.ts";
 import { handleCommand, type Command, type CommandDeps, type CommandOutcome } from "./run/commands.ts";
 import { nextNightlyStart } from "./run/time.ts";
+import type { Recorder } from "./engine/recorder.ts";
 
 type Repo = NonNullable<Awaited<ReturnType<typeof Q.getRepository>>>;
 
@@ -27,6 +28,8 @@ export interface WorkerOptions {
 interface ActiveRun {
   runId: string;
   signals: RunSignals;
+  /** For what happens around the run: a stop, an error, a command from the dashboard. */
+  recorder: Recorder;
   promise: Promise<void>;
 }
 
@@ -66,11 +69,22 @@ export class Worker {
     await this.pump();
   }
 
-  async stop(): Promise<void> {
+  /** `signal` is why the process ends, if it does: an unfinished run gets a line in its log. */
+  async stop(signal?: string): Promise<void> {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
     await this.unsubscribe?.();
     this.unsubscribe = null;
+    if (signal) await this.note("worker.stopped", { signal });
+  }
+
+  /** A line in the log of the run that is going, if there is one. Never stops the worker's own work. */
+  private async note(type: string, payload: Record<string, string>): Promise<void> {
+    try {
+      await this.active?.recorder.event(type, payload);
+    } catch (e) {
+      this.log("event not saved", { type, error: (e as Error).message });
+    }
   }
 
   /** Resolves once no run is active and no pass of the loop is running. For tests and shutdown. */
@@ -117,6 +131,7 @@ export class Worker {
       const cmd = await Q.claimNextCommand(this.o.db);
       if (!cmd) return;
       let error: string | undefined;
+      await this.note("command.received", { command: cmd.type });
       try {
         const repo = await Q.getRepository(this.o.db, cmd.repositoryId);
         if (!repo) throw new Error("that repository is no longer monitored");
@@ -176,6 +191,7 @@ export class Worker {
     if (!run) return;
     const signals = new RunSignals();
     const deps = await this.o.loadDeps(repo, signals);
+    const recorder = openRecorder(deps, run.id);
     this.log("starting run", { runId: run.id, resumed: run.startedAt !== null });
     const promise = (this.o.execute ?? executeRun)(deps, run.id).then(
       () => void this.failures.delete(run.id),
@@ -184,7 +200,7 @@ export class Worker {
         this.failures.set(run.id, n);
         this.log("run error", { runId: run.id, attempt: n, error: e.message });
         try {
-          await Q.appendEvent(this.o.db, run.id, "run.error", { attempt: n, error: e.message });
+          await recorder.event("run.error", { attempt: n, error: e.message });
           if (n >= (this.o.maxRunFailures ?? 3)) {
             await Q.updateRun(this.o.db, run.id, { status: "failed", endedAt: this.o.now() });
           }
@@ -196,6 +212,7 @@ export class Worker {
     this.active = {
       runId: run.id,
       signals,
+      recorder,
       promise: promise.finally(() => {
         this.active = null;
         void this.pump(); // the next queued run, if any

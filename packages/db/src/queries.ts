@@ -387,6 +387,19 @@ export async function listEvents(db: Db, runId: string) {
   return db.select().from(s.events).where(eq(s.events.runId, runId)).orderBy(asc(s.events.at), asc(s.events.createdAt));
 }
 
+/** SonarQube's last quality gate answer per target of a run: "main" or the pull request number. */
+export async function sonarGates(db: Db, runId: string): Promise<Record<string, string>> {
+  const rows = await db
+    .select({ payload: s.events.payload, kind: s.targets.kind, prNumber: s.targets.prNumber })
+    .from(s.events)
+    .innerJoin(s.targets, and(eq(s.targets.runId, s.events.runId), sql`${s.targets.id}::text = ${s.events.payload}->>'targetId'`))
+    .where(and(eq(s.events.runId, runId), eq(s.events.type, "sonar.gate")))
+    .orderBy(asc(s.events.at), asc(s.events.createdAt));
+  const gates: Record<string, string> = {};
+  for (const r of rows) gates[r.kind === "main" ? "main" : String(r.prNumber)] = String((r.payload as { status?: unknown }).status);
+  return gates;
+}
+
 // ---- commands --------------------------------------------------------------------------------
 
 export async function enqueueCommand(

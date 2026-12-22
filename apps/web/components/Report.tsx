@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { reportCity, type CityService } from "@/lib/city.ts";
-import type { ReportView } from "@/lib/report-view.ts";
+import type { GateView, ReportView } from "@/lib/report-view.ts";
 import { City } from "./City.tsx";
 import { Nox } from "./Nox.tsx";
 import { CommandButton } from "./CommandButton.tsx";
+import { Services } from "./Services.tsx";
 
 // The morning report (docs/07 7.1, website design "Report"). The city opens as last night and
 // ripples into this morning; sections play their hand-drawn notes as they scroll in. With
@@ -158,6 +159,21 @@ function PatternDoodle({ i }: { i: number }) {
   );
 }
 
+/** What SonarQube's quality gate said about the tests Saboteur added to a pull request. */
+function SonarGate({ gate }: { gate: GateView }) {
+  return (
+    <span className={`gate ${gate.state}`}>
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="10" cy="10" r="8.5" />
+        <path d={GATE_ICON[gate.state]} />
+      </svg>
+      {gate.text}
+    </span>
+  );
+}
+
+const GATE_ICON: Record<GateView["state"], string> = { passing: "M6.2 10.3 L8.9 13 L13.9 7.4", failing: "M10 5.6 L10 10.8 M10 14.1 L10 14.2", unchecked: "M6.5 10 L13.5 10" };
+
 function Stars() {
   const stars = useMemo(() => {
     let seed = 5;
@@ -178,8 +194,6 @@ function Stars() {
 
 export function Report({ view, city, nextShift, demo = false, dark = false }: Props) {
   const [mode, setMode] = useState<"before" | "after">("before");
-  const [open, setOpen] = useState<string | null>(view.services[0]?.path ?? null);
-  const [showAll, setShowAll] = useState<string | null>(null);
   const reduce = useReduceMotion();
   const root = useRef<HTMLDivElement>(null);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
@@ -376,90 +390,7 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
       ) : null}
 
       {/* SERVICES */}
-      {view.services.length > 0 ? (
-        <section className="rv wrap-narrow" data-rv="services" style={{ paddingTop: 140, paddingBottom: 40 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 30, flexWrap: "wrap" }}>
-            <h2 style={{ margin: 0, fontWeight: 300, fontSize: "clamp(44px, 5.4vw, 84px)", lineHeight: 0.98, letterSpacing: "-0.04em" }}>
-              Every service,
-              <br />a little harder to fool.
-            </h2>
-            <p style={{ margin: 0, maxWidth: 340, fontSize: 17, lineHeight: 1.5, color: "var(--muted-day)" }}>The faint bar is last night. The solid bar is this morning. Click a service to see what changed.</p>
-          </div>
-          <div style={{ marginTop: 70 }}>
-            {view.services.map((v, i) => {
-              const shown = after ? v.after : v.before;
-              const strong = v.gain > 20;
-              const isOpen = open === v.path;
-              return (
-                <div key={v.path}>
-                  <button type="button" className="svc" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : v.path)}>
-                    <span style={{ fontSize: 20, fontWeight: 500 }}>
-                      {v.name}
-                      {v.target !== "main" ? (
-                        <span className="mono" style={{ fontSize: 13, color: "var(--muted-day)", marginLeft: 8 }}>
-                          {v.target}
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="bar">
-                      <span className="b grow" style={{ ...d(200 + i * 90), width: `${v.before}%` }} />
-                      <span className="a grow" style={{ ...d(700 + i * 110), width: `${shown}%`, background: strong ? "var(--blue-deep)" : "#5A6FB8" }} />
-                    </span>
-                    <span className="mono" style={{ fontSize: 16, textAlign: "right" }}>
-                      <span style={{ color: "var(--faint-day)" }}>{v.before}</span> → <b>{shown}%</b>
-                    </span>
-                    <span className="hand pop" style={{ ...d(1500 + i * 110, "-5deg"), fontSize: 27, color: strong ? "var(--blue-deep)" : "var(--faint-day)" }}>
-                      {after && v.gain > 0 ? `+${v.gain}` : ""}
-                    </span>
-                  </button>
-                  {isOpen ? (
-                    <div className="svc-detail">
-                      <div className="row" style={{ gap: 40 }}>
-                        <span>
-                          <b>{v.tests.length}</b> test{v.tests.length === 1 ? "" : "s"} added
-                        </span>
-                        <span>
-                          <b>{v.left}</b> bug{v.left === 1 ? "" : "s"} still slip through
-                        </span>
-                        <span className="mono" style={{ fontSize: 13, color: "var(--muted-day)" }}>
-                          {v.path}
-                        </span>
-                      </div>
-                      {v.caption ? <span style={{ color: "var(--muted-day)" }}>{v.caption}</span> : null}
-                      {v.tests.length > 0 ? (
-                        <ul>
-                          {(showAll === v.path ? v.tests : v.tests.slice(0, 4)).map((t) => (
-                            <li key={t.testId}>
-                              <span>
-                                <b style={{ fontWeight: 500 }}>{t.name}</b>
-                                <span style={{ color: "var(--muted-day)" }}> catches {t.catches.replace(/`/g, "")}</span>
-                                {t.state === "unmerged" ? <span className="note-err"> · not merged</span> : null}
-                              </span>
-                              {t.state === "merged" ? <CommandButton demo={demo} type="drop_test" payload={{ testId: t.testId }} label="Drop this test" /> : null}
-                            </li>
-                          ))}
-                          {v.tests.length > 4 && showAll !== v.path ? (
-                            <li>
-                              <button type="button" className="btn btn-sm" style={{ paddingLeft: 0, color: "var(--blue-deep)" }} onClick={() => setShowAll(v.path)}>
-                                Show {v.tests.length - 4} more
-                              </button>
-                            </li>
-                          ) : null}
-                        </ul>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-          {view.bestGain ? (
-            <div className="hand pop" aria-hidden="true" style={{ ...d(2600, "2deg"), margin: "26px 0 0 auto", width: "max-content", maxWidth: "100%", fontSize: 28, color: "var(--blue-deep)" }}>
-              {view.bestGain}
-            </div>
-          ) : null}
-        </section>
-      ) : null}
+      {view.services.length > 0 ? <Services services={view.services} bestGain={view.bestGain} after={after} demo={demo} /> : null}
 
       {/* PATTERNS */}
       {view.patterns.length > 0 ? (
@@ -497,6 +428,7 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
                     </span>
                   ))}
                 </div>
+                {r.gate ? <SonarGate gate={r.gate} /> : null}
                 {r.stamp ? (
                   <div className="stamp pop" aria-hidden="true" style={{ ...d(900 + i * 200, "12deg"), color: r.stamp.tone === "orange" ? "#FF9A55" : "var(--blue-deep)" }}>
                     {r.stamp.text}
@@ -621,6 +553,7 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
             <span style={{ color: "#FF9A55" }}>{nextShift}</span>
           </div>
           <div className="row">
+            {view.mainPrUrl && view.mainGate ? <SonarGate gate={view.mainGate} /> : null}
             {view.mainPrUrl ? (
               <a href={view.mainPrUrl} className="btn btn-orange" style={{ color: "#0B1024" }}>
                 Review the pull request

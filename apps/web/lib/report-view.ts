@@ -40,11 +40,22 @@ export interface BugView {
   note: string;
 }
 
+/** SonarQube's quality gate on the tests Saboteur added to a branch. */
+export interface GateView {
+  state: "passing" | "failing" | "unchecked";
+  text: string;
+}
+
+/** The gate's raw answer (`OK`, `ERROR`, ...) per target: "main" or a pull request number. */
+export type SonarGates = Partial<Record<string, string>>;
+
 export interface PrView {
   number: number;
   url: string;
   tags: { text: string; tone: "blue" | "orange" | "muted" }[];
   stamp: { text: string; tone: "blue" | "orange" } | null;
+  /** Null when no tests were added, so there was nothing for SonarQube to look at. */
+  gate: GateView | null;
   dark: boolean;
   muted: boolean;
 }
@@ -92,6 +103,7 @@ export interface ReportView {
   attention: AttentionItem[];
   skipped: { label: string; n: number }[];
   mainPrUrl: string | null;
+  mainGate: GateView | null;
 }
 
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : 0);
@@ -110,6 +122,14 @@ const REASONS: Record<string, string> = {
 
 function reasonText(code: string): string {
   return REASONS[code] ?? `Stopped after three tries (${code.replace(/_/g, " ")}).`;
+}
+
+/** Says "passing" only when SonarQube said OK; a check that never happened is called that. */
+export function gateView(status: string | undefined, testsAdded: number): GateView | null {
+  if (testsAdded === 0) return null;
+  if (status === "OK") return { state: "passing", text: "Sonar gate passing" };
+  if (status === "ERROR") return { state: "failing", text: "Sonar gate failing" };
+  return { state: "unchecked", text: "Sonar gate not checked" };
 }
 
 /** The night's phases, from the timeline: plant, hunt on main, pull requests, wrap up. */
@@ -149,7 +169,7 @@ export function nightPhases(r: Report): { phases: Phase[]; resumes: Marker[] } {
   return { phases, resumes };
 }
 
-export function buildReportView(r: Report, timeZone: string): ReportView {
+export function buildReportView(r: Report, timeZone: string, gates: SonarGates = {}): ReportView {
   const before = r.headline.before;
   const after = r.headline.after;
   const gain = before !== null && after !== null ? after - before : null;
@@ -202,7 +222,7 @@ export function buildReportView(r: Report, timeZone: string): ReportView {
     if (p.status === "skipped") tags.push({ text: p.skipReason ?? "Skipped", tone: "muted" });
     else if (tags.length === 0) tags.push({ text: "No gaps found", tone: "muted" });
     const stamp: PrView["stamp"] = p.realBugs > 0 ? { text: "look first", tone: "orange" } : p.testsAdded > 0 ? { text: "safer", tone: "blue" } : null;
-    return { number: p.number, url: p.url, tags, stamp, dark: p.realBugs > 0, muted: p.status === "skipped" || (p.testsAdded === 0 && p.realBugs === 0) };
+    return { number: p.number, url: p.url, tags, stamp, gate: gateView(gates[p.number], p.testsAdded), dark: p.realBugs > 0, muted: p.status === "skipped" || (p.testsAdded === 0 && p.realBugs === 0) };
   });
 
   const attention: AttentionItem[] = [
@@ -294,5 +314,6 @@ export function buildReportView(r: Report, timeZone: string): ReportView {
       .filter(([, n]) => n > 0)
       .map(([k, n]) => ({ label: skippedLabels[k] ?? k.replace(/_/g, " "), n })),
     mainPrUrl: r.mainPrUrl,
+    mainGate: gateView(gates.main, r.headline.testsAddedMain),
   };
 }

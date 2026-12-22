@@ -67,6 +67,21 @@ describe("dashboard reads", () => {
     expect((await q.activeRun(db, r.id))?.id).toBe(live.id);
   });
 
+  it("gives the last Sonar gate answer of every target, and only this run's", async () => {
+    const r = await repo();
+    const run = await q.createRun(db, { repositoryId: r.id, trigger: "nightly", status: "complete" });
+    const other = await q.createRun(db, { repositoryId: r.id, trigger: "nightly", status: "complete" });
+    const main = await q.createTarget(db, { runId: run.id, kind: "main" });
+    const pr = await q.createTarget(db, { runId: run.id, kind: "pr", prNumber: 9 });
+    await q.createTarget(db, { runId: run.id, kind: "pr", prNumber: 10 });
+    expect(await q.sonarGates(db, run.id)).toEqual({});
+    await q.appendEvent(db, run.id, "sonar.gate", { targetId: main.id, status: "ERROR" });
+    await q.appendEvent(db, run.id, "sonar.gate", { targetId: pr.id, status: "ERROR" });
+    await q.appendEvent(db, run.id, "sonar.gate", { targetId: pr.id, status: "OK" });
+    await q.appendEvent(db, other.id, "sonar.gate", { targetId: main.id, status: "OK" });
+    expect(await q.sonarGates(db, run.id)).toEqual({ main: "ERROR", 9: "OK" });
+  });
+
   it("shows the job in progress with its planted bug and newest try, and counts jobs", async () => {
     const r = await repo();
     const run = await q.createRun(db, { repositoryId: r.id, trigger: "manual", status: "working" });

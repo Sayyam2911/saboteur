@@ -109,3 +109,6 @@ export const SAMPLE_REPORT: Report = {
   ],
   captions: { "src/refunds/refunds.service.ts": "Boundary checks on amounts were never tested. Now they are." },
 };
+
+/** What SonarQube answered on the sample night. */
+export const SAMPLE_GATES = { main: "OK", 14: "OK", 17: "OK", 19: "OK" };

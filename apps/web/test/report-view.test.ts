@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Report } from "@saboteur/shared";
 import { buildReportView, nightPhases } from "../lib/report-view.ts";
-import { SAMPLE_REPORT } from "../lib/sample-report.ts";
+import { SAMPLE_GATES, SAMPLE_REPORT } from "../lib/sample-report.ts";
 
 const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -100,6 +100,15 @@ describe("buildReportView", () => {
     expect(p10).toMatchObject({ muted: true, stamp: null, tags: [{ text: "No code changes", tone: "muted" }] });
   });
 
+  it("says the Sonar gate passes only when SonarQube said so", () => {
+    const gate = (gates: Record<string, string>) => buildReportView(night(), "UTC", gates).prs.map((p) => p.gate?.text ?? null);
+    expect(gate({ 9: "OK", 10: "OK" })).toEqual(["Sonar gate passing", null]); // PR 10 got no tests
+    expect(gate({ 9: "ERROR" })).toEqual(["Sonar gate failing", null]);
+    expect(gate({ main: "OK" })).toEqual(["Sonar gate not checked", null]);
+    expect(gate({ 9: "unknown (SonarQube answered 503)" })).toEqual(["Sonar gate not checked", null]);
+    expect(buildReportView(night(), "UTC", { main: "OK" }).mainGate?.state).toBe("passing");
+  });
+
   it("says so plainly when nothing was scanned", () => {
     const v = buildReportView(night({ headline: { before: null, after: null, testsAddedMain: 0, testsAddedPrs: 0, realBugs: 0, prsStrengthened: 0 } }), "UTC");
     expect(v.heroLine.after).toBe("Nothing was scanned this night.");
@@ -107,7 +116,7 @@ describe("buildReportView", () => {
   });
 
   it("renders the sample night without gaps", () => {
-    const v = buildReportView(SAMPLE_REPORT, "Asia/Kolkata");
+    const v = buildReportView(SAMPLE_REPORT, "Asia/Kolkata", SAMPLE_GATES);
     expect(v.services).toHaveLength(8);
     expect(v.clockMarks[0]).toBe("01:00");
     expect(v.clockMarks.at(-1)).toBe("08:30");

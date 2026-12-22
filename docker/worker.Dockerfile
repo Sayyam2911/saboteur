@@ -3,7 +3,7 @@
 FROM node:22-bookworm-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git ca-certificates curl docker.io gnupg \
+ && apt-get install -y --no-install-recommends git ca-certificates curl docker.io gnupg procps \
  && rm -rf /var/lib/apt/lists/*
 
 # Tirion's CLI, from Sonar's official installer (it checks the release's signature with gpg),

@@ -187,7 +187,7 @@ describe("loadConfig", () => {
   const base = { DATABASE_URL: "postgres://x", ENCRYPTION_KEY: "k" };
   it("applies defaults and reads overrides", () => {
     const c = loadConfig(base, "/app");
-    expect(c).toMatchObject({ runEnv: "local", aiMode: "tirion", tirionModel: "muse-ember-1.1", aiTimeoutSec: 1800, heartbeatMs: 5000, aiReplay: false });
+    expect(c).toMatchObject({ runEnv: "local", aiMode: "tirion", tirionModel: "gemini-3.8-flash", aiTimeoutSec: 1800, heartbeatMs: 5000, aiReplay: false });
     expect(loadConfig({ ...base, RUN_ENV: "docker", AI_REPLAY: "true", AI_TIMEOUT_SEC: "60" }, "/app")).toMatchObject({ runEnv: "docker", aiReplay: true, aiTimeoutSec: 60 });
   });
   it("refuses a missing or inconsistent setup with a clear message", () => {

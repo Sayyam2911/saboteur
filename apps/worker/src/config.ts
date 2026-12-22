@@ -24,7 +24,7 @@ export interface WorkerConfig {
   /** Answer repeated Tirion requests from `ai_responses` (docs/02 "Development and demo aids"). */
   aiReplay: boolean;
   tirionBin: string;
-  /** The design assumes Muse Ember 1.1 (docs/09 open question 1). */
+  /** Tirion's model id (docs/09 open question 1). */
   tirionModel: string;
   tirionProfile: string | null;
   tirionEffort: string | null;
@@ -102,7 +102,7 @@ export function loadConfig(env: Env = process.env, cwd = process.cwd()): WorkerC
     fixturesDir,
     aiReplay: env.AI_REPLAY === "true",
     tirionBin: env.TIRION_BIN || "tirion",
-    tirionModel: env.TIRION_MODEL || "muse-ember-1.1",
+    tirionModel: env.TIRION_MODEL || "gemini-3.8-flash",
     tirionProfile: opt(env, "TIRION_PROVIDER_PROFILE"),
     tirionEffort: opt(env, "TIRION_REASONING_EFFORT"),
     aiTimeoutSec: int(env, "AI_TIMEOUT_SEC", 1800),

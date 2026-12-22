@@ -7,7 +7,7 @@ import { validate } from "./schema.ts";
 
 /**
  * A canned answer for offline mode (docs/02-architecture.md "Development and demo aids"). The
- * whole night can run against this before Tirion and Muse Ember are proven, at no AI cost.
+ * whole night can run against this before Tirion and its model are proven, at no AI cost.
  */
 export interface Fixture {
   role: AiRole;

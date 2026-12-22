@@ -10,7 +10,7 @@ import { validate } from "./schema.ts";
 export interface TirionCliOptions {
   /** Path or name of the tirion executable. */
   executable?: string;
-  /** `--build-base-model`; the design assumes Muse Ember 1.1 (open question 1). */
+  /** `--build-base-model`; Tirion's model id (docs/09 open question 1). */
   model?: string;
   /** `--build-provider-profile`. */
   providerProfile?: string;

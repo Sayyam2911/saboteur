@@ -67,7 +67,7 @@ Finding these gaps is mechanical. Closing them takes a person writing a test for
 - **Deadline:** 23 December 2026, 11:59 PM IST.
 - **Team:** one person.
 - **Target projects:** TypeScript, Git, Jest or Vitest.
-- **AI:** Tirion does all AI work (tests, bug analysis, PR review, report captions), using the Muse Ember 1.1 model. Omega orchestrates.
+- **AI:** Tirion does all AI work (tests, bug analysis, PR review, report captions), using the Gemini 3.8 Flash model. Omega orchestrates.
 
 ## Glossary
 

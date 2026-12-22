@@ -24,7 +24,7 @@
                      │ Omega durable run store                                   │
                      └────────────────────────────────────────────────────────────┘
 
- External: GitHub API · SonarQube Cloud · AI model API (Muse Ember 1.1, used only through Tirion)
+ External: GitHub API · SonarQube Cloud · AI model API (Gemini 3.8 Flash, used only through Tirion)
 ```
 
 | Component | Responsibility | Does not |
@@ -52,7 +52,7 @@ Shared code lives in `packages/db` (tables and queries) and `packages/shared` (t
 
 ## Development and demo aids
 
-- **Offline mode:** a setting that swaps Tirion for a fake that returns canned tests and verdicts from fixture files. The whole night (Omega steps, Judge, merge, push to a test branch, dashboard) can be built and tested before Tirion and Muse Ember are proven, and without AI usage.
+- **Offline mode:** a setting that swaps Tirion for a fake that returns canned tests and verdicts from fixture files. The whole night (Omega steps, Judge, merge, push to a test branch, dashboard) can be built and tested before Tirion and its model are proven, and without AI usage.
 - **Record and replay:** every Tirion response is saved under a hash of its role, instructions and starting pack (`ai_responses` table). With replay on, a matching request is answered from the table instead of calling the model. Demo rehearsals and repeated test runs then cost nothing and behave the same each time. Replay is off for real nightly runs.
 
 ## Repository layout

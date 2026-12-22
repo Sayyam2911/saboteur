@@ -25,3 +25,5 @@ Saboteur needs AI for several jobs: writing tests, explaining possible real bugs
 - Easier: one integration to build and test; consistent behaviour across roles.
 - Harder: the role instructions and per-role file permissions must be precise.
 - Open: the exact way an Omega step starts and reads a Tirion session (open question 2).
+
+Update (2026-12-23): the model is now Gemini 3.8 Flash on Google's Agent Platform, set with `TIRION_MODEL`. The rest of this decision stands.

@@ -2,7 +2,7 @@
 
 | # | Question | How we'll answer it |
 |---|---|---|
-| 1 | Does Tirion run with Muse Ember 1.1, and how good is it at this job? | Try a hello-world agent first. Then measure the kill rate on 10 to 20 survivors of the sample project. Prior research found the model matters most: 95% of survivors killed with Claude Sonnet 4.6, 62% with Devstral, 26% with Llama 3.3 70B |
+| 1 | Does Tirion run with the chosen model (Gemini 3.8 Flash; first planned with Muse Ember 1.1), and how good is it at this job? | Try a hello-world agent first. Then measure the kill rate on 10 to 20 survivors of the sample project. Prior research found the model matters most: 95% of survivors killed with Claude Sonnet 4.6, 62% with Devstral, 26% with Llama 3.3 70B |
 | 2 | How exactly does an Omega step start a Tirion session, pass it a role's instructions and file permissions, and read its result? | Read both projects' docs and build the smallest example |
 | 3 | How long does one SonarQube Cloud analysis take, and what are the free plan's analysis limits? | Time it on the sample project |
 | 4 | How long does one job take on average? | Time 10 jobs on the sample project; use it to pick a target project that takes 6–9 hours. Reference point: LLMutantKiller averaged about 180 s and $0.30 per mutant, which is roughly 120 mutants in 6 hours run one at a time |

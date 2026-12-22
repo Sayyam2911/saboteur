@@ -23,6 +23,30 @@ Rules:
 - If you believe no test can notice this bug (for example the change has no observable effect), answer result=UNCATCHABLE with a reason.
 - If a sensible test fails on the real code because the code itself looks wrong, answer result=POSSIBLE_REAL_BUG with a reason. Do not leave a failing test in the workbench file in that case; keep the test you wrote, Saboteur will keep it as evidence.`,
 
+  file_writer: `${COMMON}
+
+ROLE: test writer. Saboteur planted a few small bugs, one at a time, in copies of one source file. No existing test noticed them. Your job is to add ONE test per bug to the workbench file. Each test passes on the real code and fails when its bug is planted.
+
+Rules:
+- One new test per bug, each with its own clear title that says what the code should do. Never mention Saboteur, planted bugs or mutants in a test.
+- Write every test as a plain top-level it("...", ...) call, not inside describe(), so each one can be judged alone. Each must pass when it runs on its own.
+- Do not change, reorder or remove any earlier test in the workbench file.
+- Write only the workbench file named below. Do not edit any other file.
+- Test behaviour through the file's exported functions: call the code and check what it returns or does. Never read source files as text, print functions, or resolve module paths. Saboteur rejects such tests automatically.
+- Pick inputs that reach the changed decision and make its result differ. Assert on that exact result, not on something loose.
+- Import only: the project's dependencies, Node built-ins and relative paths.
+- Do not mock the module under test or its own pure helpers. Mock only what crosses a boundary: network, database, clock, randomness.
+- Match the project's test style, but do not copy an existing test and change a value.
+- The tests are type-checked, and SonarQube checks their quality: no unused imports or variables, no \`any\`, no empty functions, no commented-out code.
+- Every dependency is installed already. Do not install, update or remove packages.
+- Run the test command on the workbench file yourself (that file only, never the whole suite) to fix simple mistakes before you answer.
+- Be quick: read only the files you need, and do not spend long on one bug while others wait.
+
+Answer with one entry per bug, using its number:
+- result=TEST with testName set to the exact title of its test, and a short explanation of why the test notices the bug. One test may be named for two bugs if it catches both.
+- result=UNCATCHABLE with a reason if no test can notice this bug, for example because the change has no observable effect.
+- result=POSSIBLE_REAL_BUG with a reason and testName if a sensible test fails on the real code because the code itself looks wrong. Leave that failing test in the workbench file; Saboteur keeps it as evidence.`,
+
   bug_analyst: `${COMMON}
 
 ROLE: bug analyst. A test that looked sensible fails on the real code. Decide whether the code or the test is wrong. You may read any file. You must not change anything.
@@ -67,7 +91,7 @@ Rules:
 - Keep the headline, each pattern and each caption under 200 characters.`,
 };
 
-// ---- test writer starting pack ---------------------------------------------------------------
+// ---- bugs and earlier tries ---------------------------------------------------------------
 
 export interface MutantView {
   mutator: string;
@@ -87,13 +111,25 @@ export interface PreviousTry {
   claimReason?: string;
 }
 
-export interface TestWriterPackInput {
+/** The angle for each try: different prompts catch different bugs (docs/03-engine.md 3.3). */
+export function angleForTry(tryNo: number): AttemptAngle {
+  return tryNo <= 1 ? "no_existing_tests" : tryNo === 2 ? "with_existing_tests" : "edge_cases";
+}
+
+function fenced(label: string, body: string): string {
+  return `### ${label}\n\`\`\`ts\n${body.trimEnd()}\n\`\`\``;
+}
+
+// ---- file writer starting pack ----------------------------------------------------------------
+
+export interface FileWriterPackInput {
   servicePath: string;
   serviceSource: string;
-  mutants: MutantView[];
-  /** Existing tests that cover the mutant, with their file names (survived jobs). */
-  coveringTests: string;
-  /** The whole existing test file (no-coverage jobs). */
+  bugs: (MutantView & {
+    /** Names of the tests that already run this code without noticing the bug. */
+    coveredBy: string[];
+    previous?: PreviousTry;
+  })[];
   existingTestFile?: { path: string; content: string };
   imports: { path: string; content: string }[];
   allowedImports: string[];
@@ -101,97 +137,56 @@ export interface TestWriterPackInput {
   workbenchPath: string;
   workbenchContent: string;
   angle: AttemptAngle;
-  previous?: PreviousTry;
 }
 
-/** The angle for each try: different prompts catch different bugs (docs/03-engine.md 3.3). */
-export function angleForTry(tryNo: number): AttemptAngle {
-  return tryNo <= 1 ? "no_existing_tests" : tryNo === 2 ? "with_existing_tests" : "edge_cases";
+/** Mark each bug's lines in the shown source with its number. The file on disk is not changed. */
+function markBugs(source: string, bugs: readonly { line: number; endLine: number }[]): string {
+  return source
+    .split("\n")
+    .flatMap((text, i) => {
+      const at = (key: "line" | "endLine") => bugs.flatMap((b, n) => (b[key] === i + 1 ? [n + 1] : []));
+      return [...at("line").map((n) => `// BUG ${n} START`), text, ...at("endLine").map((n) => `// BUG ${n} END`)];
+    })
+    .join("\n");
 }
 
-/**
- * Show the planted bug's lines inside the service with `// MUTANT START` / `// MUTANT END`
- * comments. The file on disk is not changed; this is only how it is shown.
- */
-export function markMutantSpans(source: string, spans: { line: number; endLine: number }[]): string {
-  const lines = source.split("\n");
-  const starts = new Map<number, number>();
-  const ends = new Set<number>();
-  for (const s of spans) {
-    starts.set(s.line, (starts.get(s.line) ?? 0) + 1);
-    ends.add(s.endLine);
-  }
-  const out: string[] = [];
-  lines.forEach((text, i) => {
-    const n = i + 1;
-    if (starts.has(n)) out.push("// MUTANT START");
-    out.push(text);
-    if (ends.has(n)) out.push("// MUTANT END");
-  });
-  return out.join("\n");
-}
-
-function fenced(label: string, body: string): string {
-  return `### ${label}\n\`\`\`ts\n${body.trimEnd()}\n\`\`\``;
-}
-
-export function buildTestWriterPack(p: TestWriterPackInput): string {
-  const parts: string[] = [];
-  parts.push(`# Task\nWrite one new test in \`${p.workbenchPath}\` that passes on the real code and fails with the planted bug${p.mutants.length > 1 ? " (any one of the planted bugs below; one new test that catches at least one is enough)" : ""}.`);
-
-  parts.push(
-    "## The planted bug" +
-      (p.mutants.length > 1 ? "s" : "") +
-      "\n" +
-      p.mutants
-        .map(
-          (m, i) =>
-            `${p.mutants.length > 1 ? `${i + 1}. ` : ""}${m.mutator} at ${p.servicePath}:${m.line}${m.functionName ? ` in ${m.functionName}` : ""}\n   original: \`${m.original}\`\n   mutated:  \`${m.replacement}\``,
-        )
-        .join("\n"),
-  );
-
-  parts.push(fenced(`Service: ${p.servicePath} (planted bug marked)`, markMutantSpans(p.serviceSource, p.mutants)));
-
-  const withExisting = p.angle !== "no_existing_tests";
-  if (withExisting) {
-    if (p.existingTestFile) {
-      parts.push(fenced(`Existing test file: ${p.existingTestFile.path} (no test runs this code yet)`, p.existingTestFile.content));
-    } else if (p.coveringTests.trim()) {
-      parts.push(`### Existing tests that already run this code\n${p.coveringTests}`);
-    } else {
-      parts.push("### Existing tests\nNone cover this code.");
+/** Everything one session needs to write the tests for all of a file's missed bugs. */
+export function buildFileWriterPack(p: FileWriterPackInput): string {
+  const bug = (b: FileWriterPackInput["bugs"][number], i: number) => {
+    const lines = [
+      `### Bug ${i + 1}: ${p.servicePath}:${b.line}${b.functionName ? ` in ${b.functionName}` : ""}`,
+      `original: \`${b.original}\``,
+      `mutated:  \`${b.replacement}\``,
+      b.coveredBy.length > 0
+        ? `Existing tests that run this code and do not notice: ${b.coveredBy.slice(0, 5).join("; ")}${b.coveredBy.length > 5 ? ` and ${b.coveredBy.length - 5} more` : ""}`
+        : "No existing test runs this code.",
+    ];
+    if (b.previous) {
+      const { reasonCode, instruction, testCode, errorExcerpt } = b.previous;
+      lines.push(`Your last try failed (Judge reason: ${reasonCode}). ${instruction}`);
+      if (testCode) lines.push(fenced("The test it wrote", testCode));
+      if (errorExcerpt.trim()) lines.push(`Output:\n\`\`\`\n${errorExcerpt.trim()}\n\`\`\``);
     }
-  } else {
-    parts.push(
-      "### Existing tests\nNot shown on this try. Reason from the code itself, not from the habits of the existing suite. You may still read test files to learn the project's style.",
-    );
+    return lines.join("\n");
+  };
+  const parts = [
+    `# Task\nAdd one test per bug below to \`${p.workbenchPath}\`. Each passes on the real code and fails when its bug is planted.`,
+    `## The planted bugs\n${p.bugs.map(bug).join("\n\n")}`,
+    fenced(`Source: ${p.servicePath} (the bugs' places are marked)`, markBugs(p.serviceSource, p.bugs)),
+  ];
+  if (p.angle !== "no_existing_tests" && p.existingTestFile) {
+    parts.push(fenced(`Existing test file: ${p.existingTestFile.path}`, p.existingTestFile.content));
+  } else if (p.existingTestFile) {
+    parts.push(`### Existing tests\nIn ${p.existingTestFile.path}. Read its first lines for the project's style, but reason from the code itself, not from the habits of the existing suite.`);
   }
-
-  if (p.imports.length > 0) {
-    parts.push("### Files the service imports\n" + p.imports.map((f) => fenced(f.path, f.content)).join("\n\n"));
-  }
-
+  if (p.imports.length > 0) parts.push("### Files the source imports\n" + p.imports.map((f) => fenced(f.path, f.content)).join("\n\n"));
   parts.push(
     `### Allowed imports\nRelative paths, Node built-ins and: ${p.allowedImports.join(", ") || "(none)"}.`,
     `### Test command\n\`${p.testCommand}\``,
     p.workbenchContent.trim()
       ? fenced(`Workbench file now: ${p.workbenchPath} (earlier accepted tests; keep them unchanged)`, p.workbenchContent)
-      : `### Workbench file\n\`${p.workbenchPath}\` does not exist yet. Create it with your one test.`,
+      : `### Workbench file\n\`${p.workbenchPath}\` does not exist yet. Create it.`,
   );
-
-  if (p.previous) {
-    const pr = p.previous;
-    parts.push(
-      `## The previous try failed\nJudge reason: ${pr.reasonCode}\nInstruction: ${pr.instruction}\n${pr.claim ? `Claim made: ${pr.claim} (${pr.claimReason ?? "no reason"})\n` : ""}\n${fenced("Test it wrote", pr.testCode)}\n\n### Real error output\n\`\`\`\n${pr.errorExcerpt.trim()}\n\`\`\``,
-    );
-  }
-
-  if (p.angle === "edge_cases") {
-    parts.push(
-      "## This try\nFocus on edge and boundary inputs around the planted bug: values just below, at and just above each comparison, empty and single-element inputs, zero and negative numbers.",
-    );
-  }
   return parts.join("\n\n");
 }
 

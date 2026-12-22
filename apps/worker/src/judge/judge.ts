@@ -116,7 +116,8 @@ export function instructionFor(reason: JudgeReason, detail: string, workbenchRel
   }
 }
 
-async function typeErrors(root: string, fileRel: string): Promise<CheckFailure | null> {
+/** The first type error of one file, and where in the file it is. */
+export async function typeErrors(root: string, fileRel: string): Promise<(CheckFailure & { position: number }) | null> {
   const configPath = ts.findConfigFile(root, ts.sys.fileExists, "tsconfig.json");
   if (!configPath) return null;
   const read = ts.readConfigFile(configPath, ts.sys.readFile);
@@ -133,6 +134,7 @@ async function typeErrors(root: string, fileRel: string): Promise<CheckFailure |
   const pos = diag.start !== undefined ? sf.getLineAndCharacterOfPosition(diag.start) : null;
   return {
     reason: "syntax",
+    position: diag.start ?? -1,
     detail: `${pos ? `line ${pos.line + 1}: ` : ""}${ts.flattenDiagnosticMessageText(diag.messageText, "\n")}`,
   };
 }
@@ -141,7 +143,7 @@ function runPassed(res: { code: number | null }): boolean {
   return res.code === 0;
 }
 
-function errorText(res: { stdout: string; stderr: string; timedOut: boolean }): string {
+export function errorText(res: { stdout: string; stderr: string; timedOut: boolean }): string {
   const text = [res.stderr, res.stdout].filter((s) => s.trim()).join("\n");
   return trimOutput(res.timedOut ? `Timed out.\n${text}` : text);
 }

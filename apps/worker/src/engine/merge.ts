@@ -12,7 +12,7 @@ import { PlantError, withPlantedMutant, type PlantSpec } from "../mutants/plant.
 import { buildSourceMap, toOffset } from "../mutants/analyze.ts";
 import type { TargetContext } from "./context.ts";
 import { retryInfra } from "./job.ts";
-import { isWorkbenchFile, readIfExists, realTestFileFor } from "./workbench.ts";
+import { isWorkbenchFile, readIfExists, realTestFileFor, restoreWorkbench, writeWorkbench } from "./workbench.ts";
 
 type ServiceRow = Awaited<ReturnType<typeof Q.listServices>>[number];
 type TestRow = Awaited<ReturnType<typeof Q.listTests>>[number];
@@ -54,8 +54,8 @@ export async function specFor(ctx: TargetContext, service: ServiceRow, mutantId:
 
 /**
  * The merge check (docs/03-engine.md 3.6), in plain code: only the real test file changed, the
- * author's existing tests were only added to, every accepted test moved, the whole suite passes,
- * and each moved test still catches its bug.
+ * author's existing tests were only added to, every accepted test moved, the file's tests pass,
+ * and each moved test still catches its bug. The whole suite runs once, after every file is merged.
  */
 export async function checkMerge(
   ctx: TargetContext,
@@ -81,9 +81,9 @@ export async function checkMerge(
   const missing = moved.filter((t) => !nowByName.has(t.name)).map((t) => t.name);
   if (missing.length > 0) return { ok: false, reason: `These accepted tests are missing from ${realFile}: ${missing.join("; ")}.` };
 
-  const suite = await ctx.executor.exec(ctx.testCommand, { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+  const suite = await ctx.executor.exec(buildTestCommand(ctx.testCommand, realFile), { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
   if (suite.code !== 0) {
-    return { ok: false, reason: `The whole test suite fails:\n${trimOutput([suite.stderr, suite.stdout].filter((s) => s.trim()).join("\n"))}` };
+    return { ok: false, reason: `The tests in ${realFile} fail:\n${trimOutput([suite.stderr, suite.stdout].filter((s) => s.trim()).join("\n"))}` };
   }
 
   for (const t of moved) {
@@ -103,8 +103,8 @@ export async function checkMerge(
   return { ok: true };
 }
 
-/** Merge one service's accepted tests into its real test file. */
-export async function mergeService(ctx: TargetContext, service: ServiceRow): Promise<MergeOutcome | null> {
+/** Merge one service's accepted tests into its real test file, in this checkout only. */
+async function mergeService(ctx: TargetContext, service: ServiceRow): Promise<MergeOutcome | null> {
   const { db, recorder } = ctx;
   const live = await Q.listTests(db, { serviceId: service.id, states: ["workbench"] });
   if (live.length === 0 || !service.workbenchPath) return null;
@@ -113,10 +113,8 @@ export async function mergeService(ctx: TargetContext, service: ServiceRow): Pro
   const outcome: MergeOutcome = { service: service.path, file: realFile, merged: [], unmerged: [] };
 
   const markMerged = async () => {
-    for (const t of live) await Q.updateTest(db, t.id, { state: "merged", mergedInto: realFile });
     outcome.merged = live.map((t) => t.name);
     await rm(join(ctx.root, service.workbenchPath as string), { force: true });
-    await ctx.git.add([realFile]);
     await recorder.event("merge.done", { service: service.path, file: realFile, tests: outcome.merged });
   };
 
@@ -193,12 +191,93 @@ export async function mergeService(ctx: TargetContext, service: ServiceRow): Pro
   return outcome;
 }
 
-/** Merge every service of the target. */
-export async function mergeTarget(ctx: TargetContext): Promise<MergeOutcome[]> {
+/** The files of the new tests that a failing run names in its output. */
+const namedIn = (output: string, merges: readonly MergeOutcome[]) => merges.filter((m) => output.includes(m.file));
+
+/**
+ * Merge every file of the target, one per lane at a time, and collect the results in the target's
+ * own checkout. Then the whole suite runs once with everything in it: a merged file that breaks it
+ * is taken out again.
+ */
+export async function mergeTarget(ctx: TargetContext, lanes: readonly TargetContext[] = [ctx]): Promise<MergeOutcome[]> {
+  const { db, recorder } = ctx;
+  const live = new Set((await Q.listTests(db, { targetId: ctx.targetId, states: ["workbench"] })).map((t) => t.serviceId));
+  const queue = (await Q.listServices(db, ctx.targetId)).filter((s) => live.has(s.id));
   const out: MergeOutcome[] = [];
-  for (const service of await Q.listServices(ctx.db, ctx.targetId)) {
-    const r = await mergeService(ctx, service);
-    if (r) out.push(r);
+  const rowsOf = new Map<MergeOutcome, string[]>();
+
+  // Two source files can share one real test file: those are merged one after the other.
+  const taken = new Map<string, Promise<unknown>>();
+  let saving: Promise<unknown> = Promise.resolve();
+  const mergeIn = async (lane: TargetContext, service: ServiceRow) => {
+    await restoreWorkbench(db, lane.root, service);
+    const tests = await Q.listTests(db, { serviceId: service.id, states: ["workbench"] });
+    const realFile = service.testFilePath;
+    if (lane !== ctx && realFile) {
+      const content = await readIfExists(join(ctx.root, realFile));
+      if (content) {
+        await writeWorkbench(lane.root, realFile, content);
+        await lane.git.add([realFile]); // what a failed try goes back to
+      }
+    }
+    const outcome = await mergeService(lane, service);
+    if (!outcome) return;
+    if (outcome.merged.length > 0) {
+      const content = await readIfExists(join(lane.root, outcome.file));
+      await writeWorkbench(ctx.root, outcome.file, content);
+      // One `git add` at a time: git locks its index.
+      saving = saving.then(() => ctx.git.add([outcome.file]));
+      await saving;
+      for (const t of tests) await Q.updateTest(db, t.id, { state: "merged", mergedInto: outcome.file });
+      await recorder.event("merge.done", { service: service.path, file: outcome.file, tests: outcome.merged });
+    }
+    rowsOf.set(outcome, tests.map((t) => t.id));
+    out.push(outcome);
+  };
+  const settled = await Promise.allSettled(
+    lanes.map(async (lane) => {
+      for (let service = queue.shift(); service; service = queue.shift()) {
+        const key = service.testFilePath ?? service.path;
+        const mine = (taken.get(key) ?? Promise.resolve()).then(() => mergeIn(lane, service as ServiceRow));
+        taken.set(key, mine.catch(() => {}));
+        await mine;
+      }
+    }),
+  );
+  const failed = settled.find((r) => r.status === "rejected");
+  if (failed) throw failed.reason;
+
+  const takeOut = async (m: MergeOutcome, reason: string) => {
+    const tracked = (await ctx.git.tryRun(`cat-file -e ${shQuote(`HEAD:${m.file}`)}`)).code === 0;
+    if (tracked) await ctx.git.run(`checkout -q HEAD -- ${shQuote(m.file)}`);
+    else await ctx.git.run(`rm -q -f --ignore-unmatch -- ${shQuote(m.file)}`);
+    // Every merge into this file goes with it.
+    for (const other of out.filter((o) => o.file === m.file)) {
+      for (const id of rowsOf.get(other) ?? []) await Q.updateTest(db, id, { state: "unmerged", mergedInto: null });
+      other.unmerged = [...other.unmerged, ...other.merged];
+      other.merged = [];
+      other.reason = reason;
+      await recorder.event("merge.failed", { service: other.service, reason, tries: 1 });
+    }
+  };
+  for (;;) {
+    const merged = out.filter((m) => m.merged.length > 0);
+    if (merged.length === 0) return out;
+    const suite = await ctx.executor.exec(ctx.testCommand, { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+    if (suite.code === 0) return out;
+    const output = [suite.stderr, suite.stdout].join("\n");
+    // Vitest may name passing files too, so each suspect also has to fail when run by itself.
+    let removed = 0;
+    for (const m of namedIn(output, merged)) {
+      if (m.merged.length === 0) continue;
+      const alone = await ctx.executor.exec(buildTestCommand(ctx.testCommand, m.file), { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+      if (alone.code === 0) continue;
+      await takeOut(m, "the whole test suite fails with these tests in it");
+      removed++;
+    }
+    if (removed > 0) continue;
+    const again = await ctx.executor.exec(ctx.testCommand, { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+    if (again.code === 0) return out; // the first failure was a fluke
+    for (const m of merged) if (m.merged.length > 0) await takeOut(m, `the whole test suite fails: ${trimOutput(output, 600)}`);
   }
-  return out;
 }

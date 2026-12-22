@@ -38,6 +38,9 @@ export class AiInfraError extends Error {
   }
 }
 
+/** One session ran out of time. Often the provider's fault, but not when it happens again. */
+export class AiTimeout extends AiInfraError {}
+
 /** The session ended normally but gave nothing usable (output did not match its schema). Counts as a failed try. */
 export class AiOutputError extends Error {}
 

@@ -20,7 +20,7 @@ import { GOOD_TEST, SERVICE_PATH, SRC, SimExecutor } from "./helpers.ts";
 
 const SPEC = "src/refund.service.spec.ts";
 const NAME = "allows a refund equal to the payment";
-const WRITER: AiFixture = { role: "test_writer", output: { result: "TEST", testName: NAME, explanation: "boundary" }, appendToWritable: GOOD_TEST };
+const WRITER: AiFixture = { role: "file_writer", output: { bugs: [{ bug: 1, result: "TEST", testName: NAME, explanation: "boundary" }] }, appendToWritable: GOOD_TEST };
 const REPORTER: AiFixture = {
   role: "reporter",
   output: {
@@ -51,6 +51,9 @@ const REPORT: StrykerReport = {
 class CleanSonar implements SonarClient {
   async analyse(_r: string, files: string[]): Promise<Map<string, SonarIssue[]>> {
     return new Map(files.map((f) => [f, []]));
+  }
+  async gate() {
+    return "OK";
   }
 }
 
@@ -174,6 +177,8 @@ async function makeWorld(ai: AiClient): Promise<World> {
     aiTimeoutSec: 60,
     testTimeoutMs: 30_000,
     scanConcurrency: 2,
+    parallelFiles: 1,
+    maxRunCost: null,
     signals: new RunSignals(),
   };
   return {
@@ -243,7 +248,7 @@ describe("executeRun", () => {
     expect(w.gh.pulls).toHaveLength(1);
   });
 
-  it("works an open PR after main, pushes into it, keeps one comment, and skips it until it changes", async () => {
+  it("works an open PR before main, pushes into it, keeps one comment, and skips it until it changes", async () => {
     const ai = new FixtureAi([WRITER, REVIEWER, REPORTER]);
     const w = (world = await makeWorld(ai));
     const pr = await openPr(w);
@@ -251,7 +256,7 @@ describe("executeRun", () => {
     expect(await executeRun(w.deps, runId)).toBe("complete");
 
     const targets = await Q.listTargets(w.deps.db, runId);
-    expect(targets.map((t) => [t.kind, t.status])).toEqual([["main", "pushed"], ["pr", "pushed"]]);
+    expect(targets.map((t) => [t.kind, t.status])).toEqual(expect.arrayContaining([["main", "pushed"], ["pr", "pushed"]]));
     const log = await w.sh("git log -1 --format=%an%n%s feature", w.remote);
     expect(log).toContain("Saboteur");
     expect(log).toContain("test: add 1 test for this PR [saboteur]");
@@ -259,8 +264,8 @@ describe("executeRun", () => {
     const comment = [...w.gh.comments.values()][0]!;
     expect(comment.startsWith(PR_COMMENT_MARKER)).toBe(true);
     expect(comment).toContain("Added **1** tests");
-    expect(ai.calls.map((c) => c.role)).toEqual(["test_writer", "test_writer", "pr_reviewer", "reporter"]);
-    expect(ai.calls[2]?.writablePaths).toEqual([]);
+    expect(ai.calls.map((c) => c.role)).toEqual(["file_writer", "pr_reviewer", "file_writer", "reporter"]);
+    expect(ai.calls[1]?.writablePaths).toEqual([]);
 
     // The PR's head is now Saboteur's own commit; with no new commits from the author it is skipped.
     w.gh.open = [{ ...pr, headSha: await w.sh("git rev-parse feature", w.remote) }];
@@ -294,7 +299,7 @@ describe("executeRun", () => {
     const inner = new FixtureAi([WRITER, REPORTER]);
     const ai: AiClient = {
       run: async (r: AiRequest): Promise<AiResult> => {
-        if (r.role === "test_writer" && failures-- > 0) throw new AiInfraError("no model key configured", false);
+        if (r.role === "file_writer" && failures-- > 0) throw new AiInfraError("no model key configured", false);
         return inner.run(r);
       },
     };

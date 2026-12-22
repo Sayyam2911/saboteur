@@ -111,5 +111,5 @@ export const JUDGE_CHECKS = [
 /** A Judge failure reason code. `fails_on_original` and `flaky` are both from check 6. */
 export type JudgeReason = (typeof JUDGE_CHECKS)[number];
 
-export const AI_ROLES = ["test_writer", "bug_analyst", "pr_reviewer", "merger", "reporter"] as const;
+export const AI_ROLES = ["test_writer", "file_writer", "bug_analyst", "pr_reviewer", "merger", "reporter"] as const;
 export type AiRole = (typeof AI_ROLES)[number];

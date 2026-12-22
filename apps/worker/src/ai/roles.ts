@@ -12,6 +12,11 @@ export interface TestWriterResult {
   reason?: string;
 }
 
+/** One entry per planted bug of the file, by its number in the starting pack. */
+export interface FileWriterResult {
+  bugs: (TestWriterResult & { bug: number })[];
+}
+
 export interface BugAnalystResult {
   verdict: AnalysisVerdict;
   summary: string;
@@ -56,6 +61,27 @@ export const SCHEMAS: Record<AiRole, Schema> = {
       testName: str,
       explanation: str,
       reason: str,
+    },
+  },
+  file_writer: {
+    type: "object",
+    required: ["bugs"],
+    additionalProperties: false,
+    properties: {
+      bugs: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["bug", "result", "explanation"],
+          properties: {
+            bug: { type: "integer" },
+            result: { type: "string", enum: ["TEST", "UNCATCHABLE", "POSSIBLE_REAL_BUG"] },
+            testName: str,
+            explanation: str,
+            reason: str,
+          },
+        },
+      },
     },
   },
   bug_analyst: {
@@ -120,4 +146,4 @@ export const SCHEMAS: Record<AiRole, Schema> = {
 };
 
 /** Roles whose sessions may edit files. Everything else is read-only (ADR-0011). */
-export const WRITING_ROLES: ReadonlySet<AiRole> = new Set(["test_writer", "merger"]);
+export const WRITING_ROLES: ReadonlySet<AiRole> = new Set(["test_writer", "file_writer", "merger"]);

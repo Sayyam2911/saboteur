@@ -1,6 +1,6 @@
 # 4. Pull request runs
 
-Open PRs are worked on every night after main. See [ADR-0008](adr/0008-nightly-incremental-runs.md) and [ADR-0009](adr/0009-push-tests-into-prs.md).
+Open PRs are worked on every night before main. See [ADR-0008](adr/0008-nightly-incremental-runs.md) and [ADR-0009](adr/0009-push-tests-into-prs.md).
 
 ## 4.1 Which PRs
 

@@ -2,9 +2,10 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Q from "@saboteur/db";
+import type { JsonValue } from "@saboteur/shared";
 import { AiInfraError, type AiClient } from "../src/ai/client.ts";
 import { FixtureAi, type Fixture as AiFixture } from "../src/ai/fake.ts";
-import { runJob } from "../src/engine/job.ts";
+import { runFileJobs } from "../src/engine/job.ts";
 import { GOOD_TEST, SERVICE_PATH, WORKBENCH, makeFixture, type Fixture } from "./helpers.ts";
 
 const GOOD = { result: "TEST", testName: "allows a refund equal to the payment", explanation: "boundary" } as const;
@@ -27,13 +28,19 @@ async function setup(ai: AiClient) {
   fx = await makeFixture(ai);
   return fx;
 }
+/** The one job's status after its file was worked. */
+const work = async (f: Fixture) => {
+  const outcome = await runFileJobs(f.ctx, f.serviceId);
+  return outcome === "done" ? (await job(f)).status : outcome;
+};
+const bugs = (...answers: JsonValue[]) => ({ bugs: answers.map((a, i) => ({ bug: i + 1, ...(a as object) })) });
 const job = async (f: Fixture) => (await Q.getJob(f.ctx.db, f.jobId))!;
 
-describe("runJob", () => {
+describe("runFileJobs", () => {
   it("accepts a good test on the first try and saves it to the database", async () => {
-    const ai = new FixtureAi([{ role: "test_writer", output: GOOD, appendToWritable: GOOD_TEST }]);
+    const ai = new FixtureAi([{ role: "file_writer", output: bugs(GOOD), appendToWritable: GOOD_TEST }]);
     const f = await setup(ai);
-    expect(await runJob(f.ctx, f.jobId)).toBe("accepted");
+    expect(await work(f)).toBe("accepted");
     const j = await job(f);
     expect([j.status, j.triesUsed]).toEqual(["accepted", 1]);
     const tests = await Q.listTests(f.ctx.db, { serviceId: f.serviceId });
@@ -48,12 +55,12 @@ describe("runJob", () => {
 
   it("retries with the failure record and angle, then accepts", async () => {
     const fixtures: AiFixture[] = [
-      { role: "test_writer", match: "Judge reason: passes_with_bug", output: GOOD, appendToWritable: GOOD_TEST },
-      { role: "test_writer", output: BAD, appendToWritable: BAD_TEST },
+      { role: "file_writer", match: "Judge reason: passes_with_bug", output: bugs(GOOD), appendToWritable: GOOD_TEST },
+      { role: "file_writer", output: bugs(BAD), appendToWritable: BAD_TEST },
     ];
     const ai = new FixtureAi(fixtures);
     const f = await setup(ai);
-    expect(await runJob(f.ctx, f.jobId)).toBe("accepted");
+    expect(await work(f)).toBe("accepted");
     const attempts = await Q.listAttempts(f.ctx.db, f.jobId);
     expect(attempts.map((a) => [a.tryNo, a.angle, a.reasonCode])).toEqual([
       [1, "no_existing_tests", "passes_with_bug"],
@@ -65,11 +72,11 @@ describe("runJob", () => {
     expect(await readFile(join(f.root, WORKBENCH), "utf8")).not.toContain("small refund");
   });
 
-  it("parks the job after three counted tries and keeps the last reason", async () => {
-    const f = await setup(new FixtureAi([{ role: "test_writer", output: BAD, appendToWritable: BAD_TEST }]));
-    expect(await runJob(f.ctx, f.jobId)).toBe("parked");
+  it("parks the job after two counted sessions and keeps the last reason", async () => {
+    const f = await setup(new FixtureAi([{ role: "file_writer", output: bugs(BAD), appendToWritable: BAD_TEST }]));
+    expect(await work(f)).toBe("parked");
     const j = await job(f);
-    expect([j.status, j.triesUsed, j.outcomeReason]).toEqual(["parked", 3, "passes_with_bug"]);
+    expect([j.status, j.triesUsed, j.outcomeReason]).toEqual(["parked", 2, "passes_with_bug"]);
     expect(await Q.listTests(f.ctx.db, { serviceId: f.serviceId })).toHaveLength(0);
   });
 
@@ -89,14 +96,16 @@ describe("runJob", () => {
     const [second] = await Q.insertJobs(f.ctx.db, [
       { targetId: f.ctx.targetId, serviceId: f.serviceId, mutantIds: first!.mutantIds, queue: "survived" },
     ]);
-    expect(await runJob(f.ctx, second!.id)).toBe("already_covered");
+    await Q.updateJob(f.ctx.db, first!.id, { status: "accepted" });
+    await runFileJobs(f.ctx, f.serviceId);
+    expect((await Q.getJob(f.ctx.db, second!.id))?.status).toBe("already_covered");
     expect(ai.calls).toHaveLength(0);
   });
 
   it("needs a second agreeing try before calling a bug possibly uncatchable", async () => {
-    const ai = new FixtureAi([{ role: "test_writer", output: { result: "UNCATCHABLE", explanation: "x", reason: "no observable effect" } }]);
+    const ai = new FixtureAi([{ role: "file_writer", output: bugs({ result: "UNCATCHABLE", explanation: "x", reason: "no observable effect" }) }]);
     const f = await setup(ai);
-    expect(await runJob(f.ctx, f.jobId)).toBe("possibly_uncatchable");
+    expect(await work(f)).toBe("possibly_uncatchable");
     expect(ai.calls).toHaveLength(2);
     expect(ai.calls[1]?.pack).toContain("believed this bug cannot be caught");
     const remembered = await Q.listVerdictFingerprints(f.ctx.db, f.ctx.repositoryId);
@@ -106,7 +115,7 @@ describe("runJob", () => {
   it("sends a failing sensible test to the Bug Analyst and keeps it as a proving test", async () => {
     const PROVING = GOOD_TEST.replace("allows a refund equal to the payment", "proving test of the boundary");
     const ai = new FixtureAi([
-      { role: "test_writer", output: { result: "POSSIBLE_REAL_BUG", testName: "proving test of the boundary", explanation: "e", reason: "equal refund rejected" }, appendToWritable: PROVING },
+      { role: "file_writer", output: bugs({ result: "POSSIBLE_REAL_BUG", testName: "proving test of the boundary", explanation: "e", reason: "equal refund rejected" }), appendToWritable: PROVING },
       {
         role: "bug_analyst",
         output: {
@@ -121,7 +130,7 @@ describe("runJob", () => {
     ]);
     const f = await setup(ai);
     f.exec.script = (_c, _s, workbench) => (workbench.includes("proving test") ? 1 : 0);
-    expect(await runJob(f.ctx, f.jobId)).toBe("possible_real_bug");
+    expect(await work(f)).toBe("possible_real_bug");
     const analyses = await Q.listAnalyses(f.ctx.db, f.ctx.runId);
     expect(analyses).toHaveLength(1);
     expect(analyses[0]?.intentQuestion).toContain("500 payment");
@@ -134,13 +143,13 @@ describe("runJob", () => {
 
   it("turns a bad_test verdict into an ordinary failed try", async () => {
     const ai = new FixtureAi([
-      { role: "test_writer", output: { result: "POSSIBLE_REAL_BUG", testName: "proving test x", explanation: "e", reason: "r" }, appendToWritable: GOOD_TEST.replace("allows a refund equal to the payment", "proving test x") },
+      { role: "file_writer", output: bugs({ result: "POSSIBLE_REAL_BUG", testName: "proving test x", explanation: "e", reason: "r" }), appendToWritable: GOOD_TEST.replace("allows a refund equal to the payment", "proving test x") },
       { role: "bug_analyst", output: { verdict: "bad_test", summary: "s", intentQuestion: "q?", reasoning: "test is wrong", lines: [], suggestedFix: "" } },
     ]);
     const f = await setup(ai);
     f.exec.script = (_c, _s, wb) => (wb.includes("proving test") ? 1 : 0);
-    expect(await runJob(f.ctx, f.jobId)).toBe("parked");
-    expect((await job(f)).triesUsed).toBe(3);
+    expect(await work(f)).toBe("parked");
+    expect((await job(f)).triesUsed).toBe(2);
     expect(await Q.listAnalyses(f.ctx.db, f.ctx.runId)).toHaveLength(0);
   });
 
@@ -148,14 +157,14 @@ describe("runJob", () => {
     const ai = new FixtureAi([]);
     const f = await setup(ai);
     f.ctx.shouldStop = () => true;
-    expect(await runJob(f.ctx, f.jobId)).toBe("interrupted");
+    expect(await work(f)).toBe("interrupted");
     expect((await job(f)).status).toBe("pending");
     expect(ai.calls).toHaveLength(0);
   });
 
   it("waits and retries when the model is unreachable, without counting a try", async () => {
     let failures = 2;
-    const inner = new FixtureAi([{ role: "test_writer", output: GOOD, appendToWritable: GOOD_TEST }]);
+    const inner = new FixtureAi([{ role: "file_writer", output: bugs(GOOD), appendToWritable: GOOD_TEST }]);
     const ai: AiClient = {
       run: async (r) => {
         if (failures-- > 0) throw new AiInfraError("connection lost");
@@ -165,7 +174,7 @@ describe("runJob", () => {
     const f = await setup(ai);
     const waits: number[] = [];
     f.ctx.sleep = async (ms) => void waits.push(ms);
-    expect(await runJob(f.ctx, f.jobId)).toBe("accepted");
+    expect(await work(f)).toBe("accepted");
     expect(waits).toEqual([5000, 10000]);
     expect((await job(f)).triesUsed).toBe(1);
     expect(await Q.listAttempts(f.ctx.db, f.jobId)).toHaveLength(1);

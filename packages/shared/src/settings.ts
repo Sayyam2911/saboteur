@@ -46,8 +46,14 @@ export function resolveSettings(partial: Partial<RepoSettings> | null | undefine
   return { ...DEFAULT_SETTINGS, ...(partial ?? {}) };
 }
 
-/** Tries allowed per job, and per merge / SonarQube fix loop (docs/03-engine.md). */
+/** Tries allowed per merge / SonarQube fix loop (docs/03-engine.md). */
 export const MAX_TRIES = 3;
+/** Sessions one file gets for its bugs. Two, so a night reaches every file (docs/03-engine.md 3.2). */
+export const MAX_SESSIONS = 2;
+/** Missed bugs of one file that go to the AI in one pass over the code. */
+export const BUGS_PER_FILE = 3;
+/** Missed bugs of one pull request that go to the AI. */
+export const BUGS_PER_PR = 5;
 /** Judge check 6 runs the workbench this many times in a row. */
 export const JUDGE_STABILITY_RUNS = 3;
 /** The Saboteur commit identity (docs/08-github.md). */

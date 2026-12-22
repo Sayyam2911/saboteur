@@ -32,11 +32,6 @@ export function parseChangedLines(diff: string): ChangedLines {
   return out;
 }
 
-/** Does a mutant at `line` fall in one of the ranges? */
-export function inRanges(line: number, ranges: readonly LineRange[]): boolean {
-  return ranges.some((r) => line >= r.start && line <= r.end);
-}
-
 export class GitError extends Error {
   readonly result: ExecResult;
   constructor(command: string, result: ExecResult) {

@@ -6,7 +6,7 @@ import type { JsonValue } from "@saboteur/shared";
 import { CachingAi, requestHash, type ResponseStore } from "../src/ai/cache.ts";
 import type { AiClient, AiRequest } from "../src/ai/client.ts";
 import { FixtureAi } from "../src/ai/fake.ts";
-import { INSTRUCTIONS, angleForTry, buildTestWriterPack, markMutantSpans } from "../src/ai/prompts.ts";
+import { INSTRUCTIONS, angleForTry, buildFileWriterPack } from "../src/ai/prompts.ts";
 import { SCHEMAS } from "../src/ai/roles.ts";
 import { validate, withoutLimits, type Schema } from "../src/ai/schema.ts";
 import { buildTirionArgs, readUsage } from "../src/ai/tirion-cli.ts";
@@ -53,35 +53,29 @@ describe("schemas for tirion", () => {
 });
 
 describe("prompts", () => {
-  it("marks the mutant span without changing other lines", () => {
-    const out = markMutantSpans("a\nb\nc\nd", [{ line: 2, endLine: 3 }]);
-    expect(out).toBe("a\n// MUTANT START\nb\nc\n// MUTANT END\nd");
-  });
-
-  it("varies the angle per try and hides existing tests on try 1 only", () => {
+  it("gives one session every bug of the file, and each bug its own history", () => {
     expect([1, 2, 3].map(angleForTry)).toEqual(["no_existing_tests", "with_existing_tests", "edge_cases"]);
+    const bug = { mutator: "EqualityOperator", line: 1, endLine: 1, original: "x > y", replacement: "x >= y", functionName: "f", coveredBy: ["a.test.ts > covers it"] };
+    const previous = { testCode: "it('old')", reasonCode: "passes_with_bug", instruction: "assert more", errorExcerpt: "boom" };
     const base = {
-      servicePath: "src/a.service.ts",
-      serviceSource: "x > y",
-      mutants: [{ mutator: "EqualityOperator", line: 1, endLine: 1, original: ">", replacement: ">=", functionName: "f" }],
-      coveringTests: "it('covers it')",
+      servicePath: "src/a.ts",
+      serviceSource: "x > y\nz",
+      bugs: [bug, { ...bug, line: 2, endLine: 2, original: "z", replacement: "true", coveredBy: [], previous }],
+      existingTestFile: { path: "src/a.test.ts", content: "it('exists')" },
       imports: [],
       allowedImports: ["lodash"],
       testCommand: "npm test",
       workbenchPath: "src/a.saboteur.test.ts",
       workbenchContent: "",
     };
-    const first = buildTestWriterPack({ ...base, angle: "no_existing_tests" });
-    const second = buildTestWriterPack({
-      ...base,
-      angle: "with_existing_tests",
-      previous: { testCode: "it('old')", reasonCode: "passes_with_bug", instruction: "assert more", errorExcerpt: "boom" },
-    });
-    expect(first).not.toContain("it('covers it')");
-    expect(first).toContain("// MUTANT START");
-    expect(second).toContain("it('covers it')");
-    expect(second).toContain("Judge reason: passes_with_bug");
-    expect(second).toContain("boom");
+    const first = buildFileWriterPack({ ...base, angle: "no_existing_tests" });
+    expect(first).toContain("// BUG 1 START\nx > y\n// BUG 1 END\n// BUG 2 START\nz\n// BUG 2 END");
+    expect(first).toContain("a.test.ts > covers it");
+    expect(first).toContain("No existing test runs this code.");
+    expect(first.indexOf("Judge reason: passes_with_bug")).toBeGreaterThan(first.indexOf("### Bug 2"));
+    expect(first).toContain("boom");
+    expect(first).not.toContain("it('exists')");
+    expect(buildFileWriterPack({ ...base, angle: "with_existing_tests" })).toContain("it('exists')");
   });
 });
 

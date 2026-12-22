@@ -30,8 +30,13 @@ export interface TargetContext {
   sleep(ms: number): Promise<void>;
   aiTimeoutSec: number;
   testTimeoutMs: number;
-  /** StrykerJS test runners at once; one per CPU of the run container. */
+  /** StrykerJS test runners at once. */
   scanConcurrency: number;
+  /**
+   * More checkouts of the same commit, each ready to work one file at a time. Without it the target
+   * works its files one after another in its own checkout.
+   */
+  openLanes?(): Promise<TargetContext[]>;
 }
 
 /** Thrown to unwind out of the engine when `shouldStop()` turns true in the middle of a wait. */

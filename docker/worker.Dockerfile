@@ -24,6 +24,9 @@ RUN set -e; \
   fi
 USER root
 
+# SonarQube's scanner. It fetches its engine on first use, into the user's home folder.
+RUN npm install -g --ignore-scripts @sonar/scan@5.1.0
+
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json ./
 COPY packages/db/package.json packages/db/

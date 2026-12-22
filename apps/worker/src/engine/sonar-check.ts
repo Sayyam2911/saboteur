@@ -7,7 +7,7 @@ import { shQuote } from "../exec/executor.ts";
 import { INSTRUCTIONS, buildSonarFixPack } from "../ai/prompts.ts";
 import { judgeTest, snapshotTree } from "../judge/judge.ts";
 import { testsOf } from "../judge/static.ts";
-import { SonarUnavailable, type SonarClient, type SonarIssue } from "../sonar/client.ts";
+import { NoSonar, SonarUnavailable, type SonarClient, type SonarIssue } from "../sonar/client.ts";
 import type { TargetContext } from "./context.ts";
 import { retryInfra } from "./job.ts";
 import { specFor } from "./merge.ts";
@@ -50,6 +50,10 @@ export async function analyseWithRetry(
   files: string[],
   attempts = 3,
 ): Promise<Map<string, SonarIssue[]> | null> {
+  if (sonar instanceof NoSonar) {
+    await ctx.recorder.event("sonar.unavailable", { error: "SonarQube is not configured" });
+    return null; // waiting will not change that
+  }
   for (let n = 0; n < attempts; n++) {
     try {
       return await sonar.analyse(ctx.root, files);
@@ -63,7 +67,8 @@ export async function analyseWithRetry(
   return null;
 }
 
-export type FinalSonarResult = "checked" | "unavailable";
+/** `failed`: SonarQube's own quality gate says no, although no issue lies in the new tests. */
+export type FinalSonarResult = "checked" | "failed" | "unavailable";
 
 /**
  * The final check on the finished branch, after the merge and before the commit (ADR-0007).
@@ -111,11 +116,13 @@ export async function finalSonarCheck(
       await ctx.recorder.event("test.unmerged", { file: m.file, test: f.testName, reason: "final sonar check" });
     }
   }
-  return "checked";
+  const gate = await sonar.gate().catch((e: Error) => `unknown (${e.message})`);
+  await ctx.recorder.event("sonar.gate", { targetId: ctx.targetId, status: gate, files: withTests.length });
+  return gate === "ERROR" ? "failed" : "checked";
 }
 
 /** One fix try for one flagged test: take it out, ask Tirion for a corrected one, run the Judge. */
-async function fixFlaggedTest(ctx: TargetContext, service: ServiceRow, test: TestRow, flagged: Flagged): Promise<boolean> {
+async function fixFlaggedTest(ctx: TargetContext, service: ServiceRow, test: TestRow, flagged: Flagged): Promise<void> {
   const wb = service.workbenchPath as string;
   const current = await dbWorkbench(ctx.db, service.id);
   const without = removeTestFromSource(wb, current, test.name);
@@ -145,7 +152,7 @@ async function fixFlaggedTest(ctx: TargetContext, service: ServiceRow, test: Tes
     );
   } catch (e) {
     await restoreWorkbench(ctx.db, ctx.root, service);
-    if (e instanceof AiOutputError) return false;
+    if (e instanceof AiOutputError) return;
     throw e;
   }
   const verdict = await judgeTest({
@@ -162,7 +169,7 @@ async function fixFlaggedTest(ctx: TargetContext, service: ServiceRow, test: Tes
   });
   if (!verdict.accepted || !verdict.newTest) {
     await restoreWorkbench(ctx.db, ctx.root, service);
-    return false;
+    return;
   }
   const snapshot = await readFile(join(ctx.root, wb), "utf8");
   await Q.updateTest(ctx.db, test.id, { state: "dropped" });
@@ -176,51 +183,63 @@ async function fixFlaggedTest(ctx: TargetContext, service: ServiceRow, test: Tes
     mutantId: test.mutantId,
     state: "workbench",
   });
-  return true;
 }
 
+/** Finished files that wait for SonarQube before a lane checks them together: one analysis takes a minute. */
+export const SONAR_BATCH = 6;
+
 /**
- * SonarQube once per service, after its last job (ADR-0007). Flagged tests go back to Tirion with
- * SonarQube's reasons, through the Judge again, up to three tries; what still fails is dropped.
+ * SonarQube for files whose bugs are done (ADR-0007): one analysis covers all of them. Flagged
+ * tests go back to Tirion with SonarQube's reasons, through the Judge again, up to three tries;
+ * what still fails is dropped, so nothing SonarQube objects to is ever merged. False when SonarQube
+ * could not be reached: those files stay unchecked.
  */
-export async function sonarCheckService(ctx: TargetContext, sonar: SonarClient, service: ServiceRow): Promise<SonarStatus> {
+export async function sonarCheckServices(ctx: TargetContext, sonar: SonarClient, services: readonly ServiceRow[]): Promise<boolean> {
   const { db, recorder } = ctx;
-  const wb = service.workbenchPath;
-  if (!wb || (await Q.listTests(db, { serviceId: service.id, states: ["workbench"] })).length === 0) {
-    await Q.updateService(db, service.id, { sonarStatus: "passed" });
-    return "passed";
-  }
-  let fixed = false;
-  const finish = async (status: SonarStatus, tries: number) => {
+  const finish = async (service: ServiceRow, status: SonarStatus, tries: number) => {
     await Q.updateService(db, service.id, { sonarStatus: status, sonarTries: tries });
     await recorder.event("sonar.checked", { service: service.path, status, tries });
-    return status;
   };
+  const liveTests = (service: ServiceRow) => Q.listTests(db, { serviceId: service.id, states: ["workbench"] });
 
-  for (let tryNo = 1; tryNo <= MAX_TRIES + 1; tryNo++) {
-    const found = await analyseWithRetry(ctx, sonar, [wb]);
-    if (!found) return finish("pending", tryNo - 1); // SonarQube is down; the report says so
-    const content = await dbWorkbench(db, service.id);
-    const flagged = matchIssuesToTests(wb, content, found.get(wb) ?? []);
-    const live = await Q.listTests(db, { serviceId: service.id, states: ["workbench"] });
-    for (const f of flagged) {
-      const t = live.find((x) => x.name === f.testName);
-      if (t) await Q.updateTest(db, t.id, { sonarIssues: f.issues as unknown as JsonValue });
+  let open: ServiceRow[] = [];
+  for (const service of services) {
+    if (service.workbenchPath && (await liveTests(service)).length > 0) open.push(service);
+    else await Q.updateService(db, service.id, { sonarStatus: "passed" });
+  }
+  for (let tryNo = 1; open.length > 0; tryNo++) {
+    // The files may come from other lanes: put them on this one's disk first.
+    for (const service of open) await restoreWorkbench(db, ctx.root, service);
+    const found = await analyseWithRetry(ctx, sonar, open.map((s) => s.workbenchPath as string));
+    if (!found) {
+      for (const service of open) await finish(service, "pending", tryNo - 1); // SonarQube is down; the report says so
+      return false;
     }
-    if (flagged.length === 0) return finish(fixed ? "fixed" : "passed", tryNo - 1);
-    if (tryNo > MAX_TRIES) {
-      // Out of tries: the flagged tests are dropped, with SonarQube's reasons kept on their rows.
+    const again: ServiceRow[] = [];
+    for (const service of open) {
+      const wb = service.workbenchPath as string;
+      const flagged = matchIssuesToTests(wb, await dbWorkbench(db, service.id), found.get(wb) ?? []);
+      if (flagged.length === 0) {
+        await finish(service, tryNo > 1 ? "fixed" : "passed", tryNo - 1);
+        continue;
+      }
+      const live = await liveTests(service);
       for (const f of flagged) {
-        const t = live.find((x) => x.name === f.testName);
-        if (t) await dropTest(db, ctx.root, service, t, "dropped");
+        const test = live.find((t) => t.name === f.testName);
+        if (!test) continue;
+        await Q.updateTest(db, test.id, { sonarIssues: f.issues as unknown as JsonValue });
+        if (tryNo <= MAX_TRIES) {
+          await fixFlaggedTest(ctx, service, test, f);
+          continue;
+        }
+        // Out of tries: the test is dropped, with SonarQube's reasons kept on its row.
+        await dropTest(db, ctx.root, service, test, "dropped");
         await recorder.event("test.dropped", { service: service.path, test: f.testName, reason: "sonar" });
       }
-      return finish("partial", MAX_TRIES);
+      if (tryNo <= MAX_TRIES) again.push(service);
+      else await finish(service, "partial", MAX_TRIES);
     }
-    for (const f of flagged) {
-      const t = live.find((x) => x.name === f.testName);
-      if (t && (await fixFlaggedTest(ctx, service, t, f))) fixed = true;
-    }
+    open = again;
   }
-  return finish("partial", MAX_TRIES);
+  return true;
 }

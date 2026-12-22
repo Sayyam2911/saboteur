@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonValue } from "@saboteur/shared";
 import { runProcess } from "../exec/executor.ts";
-import { AiInfraError, AiOutputError, type AiClient, type AiRequest, type AiResult } from "./client.ts";
+import { AiInfraError, AiOutputError, AiTimeout, type AiClient, type AiRequest, type AiResult } from "./client.ts";
 import { SCHEMAS, WRITING_ROLES } from "./roles.ts";
 import { validate, withoutLimits } from "./schema.ts";
 import { removeTirionContainer, tirionContainerArgs, tirionContainerName, type TirionContainerOptions } from "./tirion-container.ts";
@@ -110,7 +110,7 @@ export class TirionCli implements AiClient {
       const classification = typeof result?.exit_classification === "string" ? result.exit_classification : undefined;
 
       if (res.timedOut || res.code === 143 || classification === "cancelled") {
-        throw new AiInfraError("tirion session timed out or was cancelled");
+        throw new AiTimeout("tirion session timed out or was cancelled");
       }
       if (res.code === 75 || classification === "connection_lost") {
         throw new AiInfraError("tirion lost its connection to the model provider");

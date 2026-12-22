@@ -17,11 +17,16 @@ export class SonarUnavailable extends Error {}
 export interface SonarClient {
   /** Analyse some files of a checkout and return the open issues per file (repo-relative paths). */
   analyse(root: string, files: string[]): Promise<Map<string, SonarIssue[]>>;
+  /** The project's quality gate after the last analysis: `OK`, `ERROR`, or `NONE` when it has none yet. */
+  gate(): Promise<string>;
 }
 
 /** Used when SonarQube is not configured: the run goes on and the report says so. */
 export class NoSonar implements SonarClient {
   async analyse(): Promise<Map<string, SonarIssue[]>> {
+    throw new SonarUnavailable("SonarQube is not configured");
+  }
+  async gate(): Promise<string> {
     throw new SonarUnavailable("SonarQube is not configured");
   }
 }
@@ -71,6 +76,8 @@ export function parseIssues(json: unknown, projectKey: string): Map<string, Sona
 
 export class SonarCloudClient implements SonarClient {
   private readonly o: SonarCloudOptions;
+  /** Each analysis replaces the project's last one, so they take turns, results included. */
+  private turn: Promise<unknown> = Promise.resolve();
   constructor(options: SonarCloudOptions) {
     this.o = options;
   }
@@ -88,7 +95,18 @@ export class SonarCloudClient implements SonarClient {
     return res.json();
   }
 
-  async analyse(root: string, files: string[]): Promise<Map<string, SonarIssue[]>> {
+  async gate(): Promise<string> {
+    const json = await this.api(`/api/qualitygates/project_status?projectKey=${encodeURIComponent(this.o.projectKey)}`);
+    return (json as { projectStatus?: { status?: string } }).projectStatus?.status ?? "NONE";
+  }
+
+  analyse(root: string, files: string[]): Promise<Map<string, SonarIssue[]>> {
+    const mine = this.turn.then(() => this.analyseNow(root, files));
+    this.turn = mine.catch(() => {});
+    return mine;
+  }
+
+  private async analyseNow(root: string, files: string[]): Promise<Map<string, SonarIssue[]>> {
     const { host, organization, projectKey, token } = this.o;
     const props = [
       `-Dsonar.host.url=${host}`,
@@ -97,9 +115,12 @@ export class SonarCloudClient implements SonarClient {
       "-Dsonar.sources=.",
       `-Dsonar.inclusions=${files.join(",")}`,
       "-Dsonar.scm.disabled=true",
+      // Every analysed file is a test: SonarQube never asks tests to be covered or free of repetition.
+      "-Dsonar.coverage.exclusions=**/*",
+      "-Dsonar.cpd.exclusions=**/*",
       "-Dsonar.qualitygate.wait=false",
     ];
-    const cmd = `${this.o.scanner ?? "sonar-scanner"} ${props.map(shQuote).join(" ")}`;
+    const cmd = `${this.o.scanner ?? "sonar-scanner-npm"} ${props.map(shQuote).join(" ")}`;
     const run = await this.o.executor.exec(cmd, { cwd: root, timeoutMs: 20 * 60_000, env: { SONAR_TOKEN: token } });
     if (run.code !== 0) throw new SonarUnavailable(`sonar-scanner failed: ${(run.stderr || run.stdout).slice(-400)}`);
 

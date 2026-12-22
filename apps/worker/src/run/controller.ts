@@ -13,7 +13,7 @@ import type { TargetContext } from "../engine/context.ts";
 import { reviewPr, recheckEarlierTests, type Rechecked } from "../engine/pr-review.ts";
 import { Recorder } from "../engine/recorder.ts";
 import { excludeSaboteurFiles, resolveTestCommand } from "../engine/scan.ts";
-import { runTarget } from "../engine/target.ts";
+import { prepareCheckout, runTarget } from "../engine/target.ts";
 import { upsertSummaryComment } from "../engine/publish.ts";
 import type { Checkout, RunEnvironment } from "../env/environment.ts";
 import type { GitHub } from "../github/client.ts";
@@ -54,6 +54,10 @@ export interface RunDeps {
   aiTimeoutSec: number;
   testTimeoutMs: number;
   scanConcurrency: number;
+  /** Files of main worked at once, and pull requests worked at once. */
+  parallelFiles: number;
+  /** Recorded AI cost, in dollars, at which a run goes to wrap-up. Null: no limit. */
+  maxRunCost: number | null;
   signals: RunSignals;
 }
 
@@ -125,7 +129,7 @@ async function planTargets(deps: RunDeps, runId: string): Promise<TargetPlan[]> 
   const mainRow =
     find("main", null) ??
     (await Q.createTarget(db, { runId, kind: "main", baseSha: lastScanned, headSha: mainSha, branch: `saboteur/${localDate(deps.now(), settings.timezone)}` }));
-  plans.push({
+  const main: TargetPlan = {
     id: mainRow.id,
     kind: "main",
     prNumber: null,
@@ -137,10 +141,11 @@ async function planTargets(deps: RunDeps, runId: string): Promise<TargetPlan[]> 
     body: "",
     skip: lastScanned === mainSha ? "no new commits on the default branch since the last run" : null,
     fork: false,
-  });
+  };
 
   const self = `${repo.owner}/${repo.name}`.toLowerCase();
   for (const pr of await gh.listOpenPulls()) {
+    if (pr.headRef.startsWith("saboteur/")) continue; // Saboteur's own tests
     const fork = pr.headRepo.toLowerCase() !== self;
     const previous = await Q.getPrComment(db, repo.id, pr.number);
     // A PR with no new commits since Saboteur's last run is skipped (docs/04 4.1).
@@ -162,7 +167,8 @@ async function planTargets(deps: RunDeps, runId: string): Promise<TargetPlan[]> 
       fork,
     });
   }
-  return plans;
+  // Pull requests first: they are small, and someone is waiting to merge them.
+  return [...plans, main];
 }
 
 // ---- one target ------------------------------------------------------------------------------
@@ -171,14 +177,36 @@ function reportUrl(deps: RunDeps, runId: string): string | null {
   return deps.reportBaseUrl ? `${deps.reportBaseUrl.replace(/\/$/, "")}/runs/${runId}` : null;
 }
 
+/** What a run's AI sessions have cost so far, over restarts too. */
+class Spending {
+  total = 0;
+  static async of(db: Q.Db, runId: string): Promise<Spending> {
+    const spending = new Spending();
+    for (const e of await Q.listEvents(db, runId)) {
+      if (e.type === "ai.session") spending.add((e.payload as { cost?: unknown }).cost);
+    }
+    return spending;
+  }
+  add(cost: unknown): void {
+    if (typeof cost === "number") this.total += cost;
+  }
+}
+
+/** What SonarQube's quality gate said about the finished branch, if it was asked. */
+async function gateStatus(db: Q.Db, runId: string, targetId: string): Promise<string | null> {
+  const last = (await Q.listEvents(db, runId)).filter((e) => e.type === "sonar.gate" && (e.payload as { targetId?: unknown }).targetId === targetId).at(-1);
+  return last ? String((last.payload as { status?: unknown }).status) : null;
+}
+
 /** Logs every AI session with its role, length and usage, whatever part of the night started it. */
-function recordedAi(ai: AiClient, recorder: Recorder): AiClient {
+function recordedAi(ai: AiClient, recorder: Recorder, spending: Spending): AiClient {
   return {
     run: async (request) => {
       const startedAt = Date.now();
       const seconds = () => Math.round((Date.now() - startedAt) / 1000);
       try {
         const res = await ai.run(request);
+        spending.add(res.cost);
         await recorder.event("ai.session", { role: request.role, seconds: seconds(), tokens: res.tokens ?? null, cost: res.cost ?? null });
         return res;
       } catch (e) {
@@ -189,13 +217,21 @@ function recordedAi(ai: AiClient, recorder: Recorder): AiClient {
   };
 }
 
-async function openCtx(deps: RunDeps, runId: string, plan: TargetPlan, checkout: Checkout, recorder: Recorder, shouldStop: () => boolean, changed: ChangedLines | null): Promise<TargetContext> {
+/** What every target of one run shares. */
+interface Night {
+  recorder: Recorder;
+  spending: Spending;
+  shouldStop(): boolean;
+}
+
+async function openCtx(deps: RunDeps, runId: string, plan: TargetPlan, checkout: Checkout, night: Night, changed: ChangedLines | null): Promise<TargetContext> {
+  const { recorder, shouldStop } = night;
   const settings = resolveSettings(deps.repo.settings);
   await excludeSaboteurFiles(checkout.root);
   return {
     db: deps.db,
     recorder,
-    ai: recordedAi(deps.ai, recorder),
+    ai: recordedAi(deps.ai, recorder, night.spending),
     executor: checkout.executor,
     git: new Git(checkout.executor, checkout.root),
     root: checkout.root,
@@ -217,6 +253,27 @@ async function openCtx(deps: RunDeps, runId: string, plan: TargetPlan, checkout:
 }
 
 const checkoutKey = (runId: string, plan: TargetPlan) => `${runId}-${plan.id}`;
+const laneKey = (runId: string, plan: TargetPlan, lane: number) => `${checkoutKey(runId, plan)}-lane${lane}`;
+
+/** Only main is big enough to be worth several checkouts: pull requests run side by side instead. */
+const lanesOf = (deps: RunDeps, plan: TargetPlan) => (plan.kind === "main" && deps.parallelFiles > 1 ? deps.parallelFiles : 0);
+
+/** One checkout and container per file worked at once, so no lane sees another's planted bugs. */
+async function openLanes(deps: RunDeps, runId: string, plan: TargetPlan, night: Night): Promise<TargetContext[]> {
+  return Promise.all(
+    Array.from({ length: lanesOf(deps, plan) }, async (_, i) => {
+      const checkout = await deps.env.open({ key: laneKey(runId, plan, i + 1), repoUrl: deps.repoUrl, sha: plan.headSha });
+      const ctx = await openCtx(deps, runId, plan, checkout, night, null);
+      await prepareCheckout(ctx);
+      return ctx;
+    }),
+  );
+}
+
+async function releaseTarget(deps: RunDeps, runId: string, plan: TargetPlan): Promise<void> {
+  for (let i = 1; i <= lanesOf(deps, plan); i++) await deps.env.release(laneKey(runId, plan, i));
+  await deps.env.release(checkoutKey(runId, plan));
+}
 
 async function skipTarget(deps: RunDeps, recorder: Recorder, plan: TargetPlan, reason: string) {
   await Q.updateTarget(deps.db, plan.id, { status: "skipped", skipReason: reason });
@@ -229,8 +286,9 @@ function hasCategoryCode(changed: ChangedLines, patterns: string[]): boolean {
   return [...changed.keys()].some((f) => !/\.(spec|test)\.tsx?$/.test(f) && patterns.some((p) => posix.matchesGlob(f, p)));
 }
 
-async function workTarget(deps: RunDeps, runId: string, plan: TargetPlan, recorder: Recorder, shouldStop: () => boolean) {
+async function workTarget(deps: RunDeps, runId: string, plan: TargetPlan, night: Night) {
   const { db } = deps;
+  const { recorder, shouldStop } = night;
   const row = (await Q.listTargets(db, runId)).find((t) => t.id === plan.id);
   if (!row) throw new Error(`target ${plan.id} is missing`);
   if (FINISHED_TARGET.includes(row.status)) return { status: row.status, replayed: true, complete: row.status !== "skipped", rechecked: [] as Rechecked[] };
@@ -257,7 +315,8 @@ async function workTarget(deps: RunDeps, runId: string, plan: TargetPlan, record
   }
 
   await Q.updateTarget(db, plan.id, { status: "scanning", headSha: plan.headSha });
-  const ctx = await openCtx(deps, runId, plan, checkout, recorder, shouldStop, changed);
+  const ctx = await openCtx(deps, runId, plan, checkout, night, changed);
+  if (lanesOf(deps, plan) > 0) ctx.openLanes = () => openLanes(deps, runId, plan, night);
   const rechecked = plan.kind === "pr" ? await recheckEarlierTests(ctx) : [];
   const date = localDate(deps.now(), settings.timezone);
   const outcome = await runTarget(ctx, {
@@ -274,18 +333,18 @@ async function workTarget(deps: RunDeps, runId: string, plan: TargetPlan, record
       headBranch: plan.kind === "pr" ? plan.headRef : undefined,
       date,
       prTitle: `Saboteur: stronger tests (${date})`,
-      prBody: async () => renderMainPrBody(await buildReport(db, runId), reportUrl(deps, runId)),
+      prBody: async () => renderMainPrBody(await buildReport(db, runId), reportUrl(deps, runId), await gateStatus(db, runId, plan.id)),
     },
   });
   if (outcome.status === "baseline_failed") return { status: "baseline_failed", reason: outcome.reason, complete: false, rechecked };
   return { status: outcome.publish.status, complete: outcome.complete, tests: outcome.publish.tests, commitSha: outcome.publish.commitSha ?? null, rechecked };
 }
 
-async function reviewTarget(deps: RunDeps, runId: string, plan: TargetPlan, recorder: Recorder, shouldStop: () => boolean) {
+async function reviewTarget(deps: RunDeps, runId: string, plan: TargetPlan, night: Night) {
   const row = (await Q.listTargets(deps.db, runId)).find((t) => t.id === plan.id);
-  if (!row || row.status === "skipped" || row.status === "baseline_failed" || shouldStop()) return { skipped: true };
+  if (!row || row.status === "skipped" || row.status === "baseline_failed" || night.shouldStop()) return { skipped: true };
   const checkout = await deps.env.open({ key: checkoutKey(runId, plan), repoUrl: deps.repoUrl, sha: plan.headSha });
-  const ctx = await openCtx(deps, runId, plan, checkout, recorder, shouldStop, null);
+  const ctx = await openCtx(deps, runId, plan, checkout, night, null);
   const res = await reviewPr(ctx, deps.gh, { number: plan.prNumber ?? 0, title: plan.title, body: plan.body });
   return { skipped: false, suspicions: res.suspicions, proven: res.proven };
 }
@@ -310,20 +369,21 @@ async function advanceMain(deps: RunDeps, plan: TargetPlan, work: { complete?: b
   return { advanced: false };
 }
 
-async function runOneTarget(deps: RunDeps, runId: string, plan: TargetPlan, recorder: Recorder, shouldStop: () => boolean): Promise<void> {
+async function runOneTarget(deps: RunDeps, runId: string, plan: TargetPlan, night: Night): Promise<void> {
+  const { recorder } = night;
   for (;;) {
     const { attempt } = await phaseState(deps.journal, runId, `target:${plan.id}`);
     if (attempt > MAX_TARGET_ATTEMPTS) {
       await skipTarget(deps, recorder, plan, "error: the target kept failing; see the run log");
-      await deps.env.release(checkoutKey(runId, plan));
+      await releaseTarget(deps, runId, plan);
       return;
     }
     const steps: OmegaDurableTaskStepDefinition[] = [
-      { stepId: "work", stepKind: "activity", input: { targetId: plan.id }, handler: async () => ({ result: json(await workTarget(deps, runId, plan, recorder, shouldStop)) }) },
+      { stepId: "work", stepKind: "activity", input: { targetId: plan.id }, handler: async () => ({ result: json(await workTarget(deps, runId, plan, night)) }) },
     ];
     if (plan.kind === "pr") {
       steps.push(
-        { stepId: "review", stepKind: "activity", input: { targetId: plan.id }, handler: async () => ({ result: json(await reviewTarget(deps, runId, plan, recorder, shouldStop)) }) },
+        { stepId: "review", stepKind: "activity", input: { targetId: plan.id }, handler: async () => ({ result: json(await reviewTarget(deps, runId, plan, night)) }) },
         {
           stepId: "comment",
           stepKind: "activity",
@@ -343,7 +403,7 @@ async function runOneTarget(deps: RunDeps, runId: string, plan: TargetPlan, reco
     }
     const { receipt } = await runPhase(deps, runId, `target:${plan.id}`, steps);
     if (receipt.status === "succeeded") {
-      await deps.env.release(checkoutKey(runId, plan));
+      await releaseTarget(deps, runId, plan);
       return;
     }
     const failed = receipt.steps.find((s) => s.status === "failed");
@@ -388,7 +448,18 @@ export async function executeRun(deps: RunDeps, runId: string): Promise<RunStatu
   await recorder.event(resumed ? "worker.resumed" : "run.started", { trigger: run.trigger, deadline: deadline.toISOString() });
 
   const wrapUpAt = deadline.getTime() - settings.wrapUpMinutes * 60_000;
-  const shouldStop = () => deps.signals.stop || deps.now().getTime() >= wrapUpAt;
+  const spending = await Spending.of(db, runId);
+  let limitLogged = false;
+  const overBudget = () => {
+    if (deps.maxRunCost === null || spending.total < deps.maxRunCost) return false;
+    if (!limitLogged) {
+      limitLogged = true;
+      void recorder.event("budget.reached", { recordedCost: spending.total, limit: deps.maxRunCost }).catch(() => {});
+    }
+    return true;
+  };
+  const shouldStop = () => deps.signals.stop || deps.now().getTime() >= wrapUpAt || overBudget();
+  const night: Night = { recorder, spending, shouldStop };
 
   const prepare = await runPhase(deps, runId, "prepare", [
     { stepId: "plan", stepKind: "activity", input: { runId }, handler: async () => ({ result: json(await planTargets(deps, runId)) }) },
@@ -403,10 +474,17 @@ export async function executeRun(deps: RunDeps, runId: string): Promise<RunStatu
   await Q.updateRun(db, runId, { status: "working" });
   await recorder.event("run.planned", { targets: plans.map((p) => ({ kind: p.kind, pr: p.prNumber, skip: p.skip })) });
 
-  for (const plan of plans) {
-    if (shouldStop()) await Q.updateRun(db, runId, { status: "wrapping_up" });
-    await runOneTarget(deps, runId, plan, recorder, shouldStop);
-  }
+  const work = async (queue: TargetPlan[]) => {
+    for (let plan = queue.shift(); plan; plan = queue.shift()) {
+      if (shouldStop()) await Q.updateRun(db, runId, { status: "wrapping_up" });
+      await runOneTarget(deps, runId, plan, night);
+    }
+  };
+  const pulls = plans.filter((p) => p.kind === "pr");
+  const sideBySide = await Promise.allSettled(Array.from({ length: Math.max(1, deps.parallelFiles) }, () => work(pulls)));
+  const crashed = sideBySide.find((r) => r.status === "rejected");
+  if (crashed) throw crashed.reason;
+  await work(plans.filter((p) => p.kind === "main"));
 
   const status = await finalStatus(deps, runId);
   const finish = await runPhase(deps, runId, "finish", [
@@ -419,7 +497,7 @@ export async function executeRun(deps: RunDeps, runId: string): Promise<RunStatu
         const report = await buildReport(db, runId);
         const dir = await mkdtemp(join(tmpdir(), "saboteur-reporter-"));
         try {
-          Object.assign(report, await runReporter(db, recordedAi(deps.ai, recorder), runId, report, dir, deps.aiTimeoutSec, deps.sleep));
+          Object.assign(report, await runReporter(db, recordedAi(deps.ai, recorder, spending), runId, report, dir, deps.aiTimeoutSec, deps.sleep));
         } finally {
           await rm(dir, { recursive: true, force: true });
         }

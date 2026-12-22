@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Q from "@saboteur/db";
 import { FixtureAi } from "../src/ai/fake.ts";
-import { matchIssuesToTests, sonarCheckService } from "../src/engine/sonar-check.ts";
+import { matchIssuesToTests, sonarCheckServices } from "../src/engine/sonar-check.ts";
 import { NoSonar, SonarCloudClient, parseIssues, parseReportTask, type SonarClient, type SonarIssue } from "../src/sonar/client.ts";
 import { GOOD_TEST, WORKBENCH, makeFixture, type Fixture } from "./helpers.ts";
 
@@ -29,7 +29,15 @@ class MarkerSonar implements SonarClient {
     }
     return out;
   }
+  async gate() {
+    return "OK";
+  }
 }
+
+const check = async (f: Fixture, sonar: SonarClient, service: Awaited<ReturnType<typeof Q.listServices>>[number]) => {
+  await sonarCheckServices(f.ctx, sonar, [service]);
+  return (await Q.listServices(f.ctx.db, f.ctx.targetId))[0]?.sonarStatus;
+};
 
 let fx: Fixture | null = null;
 afterEach(async () => {
@@ -83,11 +91,11 @@ describe("matching and parsing", () => {
   });
 });
 
-describe("sonarCheckService", () => {
+describe("sonarCheckServices", () => {
   it("passes a clean workbench without calling Tirion", async () => {
     const ai = new FixtureAi([]);
     const { f, service } = await withTest(ai, GOOD_TEST);
-    expect(await sonarCheckService(f.ctx, new MarkerSonar(), service)).toBe("passed");
+    expect(await check(f, new MarkerSonar(), service)).toBe("passed");
     expect(ai.calls).toHaveLength(0);
   });
 
@@ -95,7 +103,7 @@ describe("sonarCheckService", () => {
     const ai = new FixtureAi([{ role: "test_writer", output: { result: "TEST", testName: NAME, explanation: "x" }, appendToWritable: IT_ONLY }]);
     const { f, service } = await withTest(ai, WEAK);
     const sonar = new MarkerSonar();
-    expect(await sonarCheckService(f.ctx, sonar, service)).toBe("fixed");
+    expect(await check(f, sonar, service)).toBe("fixed");
     expect(ai.calls).toHaveLength(1);
     expect(ai.calls[0]?.pack).toContain("Add at least one assertion");
     expect(sonar.analyses).toBe(2);
@@ -110,7 +118,7 @@ describe("sonarCheckService", () => {
   it("drops a test that still fails after three tries and keeps the reasons", async () => {
     const ai = new FixtureAi([{ role: "test_writer", output: { result: "TEST", testName: NAME, explanation: "x" }, appendToWritable: IT_ONLY.replace("toBe(true);", "toBe(true); // TODO-weak") }]);
     const { f, service } = await withTest(ai, WEAK);
-    expect(await sonarCheckService(f.ctx, new MarkerSonar(), service)).toBe("partial");
+    expect(await check(f, new MarkerSonar(), service)).toBe("partial");
     expect(ai.calls).toHaveLength(3);
     expect(await states(f)).toEqual(expect.arrayContaining(["dropped"]));
     expect((await states(f)).filter((s) => s === "workbench")).toHaveLength(0);
@@ -121,7 +129,7 @@ describe("sonarCheckService", () => {
 
   it("leaves the status pending when SonarQube is unavailable, without failing the run", async () => {
     const { f, service } = await withTest(new FixtureAi([]), GOOD_TEST);
-    expect(await sonarCheckService(f.ctx, new NoSonar(), service)).toBe("pending");
+    expect(await check(f, new NoSonar(), service)).toBe("pending");
     const events = (await Q.listEvents(f.ctx.db, f.ctx.runId)).map((e) => e.type);
     expect(events).toContain("sonar.unavailable");
   });

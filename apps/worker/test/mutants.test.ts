@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "@saboteur/shared";
-import { planJobs, nextReadyJob, type PlanMutant } from "../src/mutants/plan.ts";
 import { PlantError, patchSource, withPlantedMutant } from "../src/mutants/plant.ts";
 import { mutatorPriority, parseStrykerReport, mapStatus, type StrykerReport } from "../src/mutants/stryker-report.ts";
 
@@ -83,50 +82,6 @@ describe("stryker report", () => {
     const again = parseStrykerReport(report, DEFAULT_SETTINGS);
     expect(again.map((m) => m.fingerprint)).toEqual(scanned.map((m) => m.fingerprint));
     expect(new Set(scanned.map((m) => m.fingerprint)).size).toBe(scanned.length);
-  });
-});
-
-describe("planJobs", () => {
-  const m = (id: string, over: Partial<PlanMutant> = {}): PlanMutant => ({
-    id,
-    line: 1,
-    statusBefore: "survived",
-    priority: 10,
-    functionName: null,
-    noise: false,
-    fingerprint: id,
-    ...over,
-  });
-
-  it("drops noise and remembered verdicts, and counts them", () => {
-    const plan = planJobs([m("a", { noise: true }), m("b"), m("c")], new Set(["c"]));
-    expect(plan.jobs.map((j) => j.mutantIds)).toEqual([["b"]]);
-    expect(plan.skipCounts).toEqual({ noise: 1, same_line: 0, remembered_verdict: 1 });
-  });
-
-  it("groups no-coverage mutants of one function into one job", () => {
-    const plan = planJobs(
-      [
-        m("a", { statusBefore: "no_coverage", functionName: "f", line: 5 }),
-        m("b", { statusBefore: "no_coverage", functionName: "f", line: 6, priority: 0 }),
-        m("c", { statusBefore: "no_coverage", functionName: "g", line: 9 }),
-      ],
-      new Set(),
-    );
-    expect(plan.jobs).toHaveLength(2);
-    expect(plan.jobs[0]).toMatchObject({ queue: "no_coverage", mutantIds: ["b", "a"], priority: 0 });
-  });
-
-  it("works survived jobs before no-coverage jobs, best priority first", () => {
-    const jobs = [
-      { id: "n", queue: "no_coverage" as const, status: "pending", priority: 0, line: 1 },
-      { id: "s2", queue: "survived" as const, status: "pending", priority: 20, line: 2 },
-      { id: "s1", queue: "survived" as const, status: "pending", priority: 0, line: 3 },
-      { id: "done", queue: "survived" as const, status: "accepted", priority: 0, line: 4 },
-    ];
-    expect(nextReadyJob(jobs)?.id).toBe("s1");
-    expect(nextReadyJob(jobs.filter((j) => j.queue === "no_coverage"))?.id).toBe("n");
-    expect(nextReadyJob([])).toBeNull();
   });
 });
 

@@ -57,6 +57,9 @@ class CleanSonar implements SonarClient {
   async analyse(_root: string, files: string[]): Promise<Map<string, SonarIssue[]>> {
     return new Map(files.map((f) => [f, []]));
   }
+  async gate() {
+    return "OK";
+  }
 }
 
 /** Flags the `expect` line of the real test file (not the workbench), as if SonarQube disliked a merged test. */
@@ -65,6 +68,9 @@ class SpecFlagSonar implements SonarClient {
     return new Map(
       files.map((f) => [f, f === SPEC ? [{ line: 5, rule: "typescript:S2699", severity: "MAJOR", message: "weak" }] : []]),
     );
+  }
+  async gate() {
+    return "OK";
   }
 }
 
@@ -109,7 +115,7 @@ const exists = (p: string) => access(p).then(() => true, () => false);
 
 describe("runTarget", () => {
   it("takes main from scan to a pushed branch and an open PR", async () => {
-    const ai = new FixtureAi([{ role: "test_writer", output: GOOD, appendToWritable: GOOD_TEST }]);
+    const ai = new FixtureAi([{ role: "file_writer", output: { bugs: [{ bug: 1, ...GOOD }] }, appendToWritable: GOOD_TEST }]);
     const { f, remote, gh, options } = await setup(ai);
     const out = await runTarget(f.ctx, options);
     expect(out.status).toBe("finished");
@@ -133,7 +139,7 @@ describe("runTarget", () => {
   });
 
   it("pushes without SonarQube when it is unavailable, and records that", async () => {
-    const ai = new FixtureAi([{ role: "test_writer", output: GOOD, appendToWritable: GOOD_TEST }]);
+    const ai = new FixtureAi([{ role: "file_writer", output: { bugs: [{ bug: 1, ...GOOD }] }, appendToWritable: GOOD_TEST }]);
     const { f, options } = await setup(ai, new NoSonar());
     const out = await runTarget(f.ctx, options);
     if (out.status !== "finished") throw new Error("expected a finished target");
@@ -168,7 +174,7 @@ describe("runTarget", () => {
   });
 
   it("leaves a merged test out of the commit when the final SonarQube check still flags it", async () => {
-    const ai = new FixtureAi([{ role: "test_writer", output: GOOD, appendToWritable: GOOD_TEST }]);
+    const ai = new FixtureAi([{ role: "file_writer", output: { bugs: [{ bug: 1, ...GOOD }] }, appendToWritable: GOOD_TEST }]);
     const { f, remote, options } = await setup(ai, new SpecFlagSonar());
     const out = await runTarget(f.ctx, options);
     if (out.status !== "finished") throw new Error("expected a finished target");

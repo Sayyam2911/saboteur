@@ -182,7 +182,7 @@ function skippedLine(r: Report): string {
 }
 
 /** The compact version of the headline and tiles for the main PR description (docs/07 7.1). */
-export function renderMainPrBody(r: Report, reportUrl: string | null): string {
+export function renderMainPrBody(r: Report, reportUrl: string | null, sonarGate: string | null = null): string {
   const lines = [
     "## Saboteur: stronger tests",
     "",
@@ -205,6 +205,8 @@ export function renderMainPrBody(r: Report, reportUrl: string | null): string {
   const skipped = skippedLine(r);
   if (skipped) lines.push(skipped, "");
   if (r.status === "partial") lines.push("This night ended at the time limit; the rest continues next night.", "");
+  if (sonarGate === "OK") lines.push("SonarQube checked every new test and its quality gate passes.", "");
+  if (sonarGate === "ERROR") lines.push("**SonarQube's quality gate fails on this branch. Look at it before you merge.**", "");
   if (reportUrl) lines.push(`[Full report](${reportUrl})`);
   return lines.join("\n").trimEnd();
 }

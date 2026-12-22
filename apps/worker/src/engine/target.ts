@@ -4,9 +4,8 @@ import type { SonarClient } from "../sonar/client.ts";
 import type { TargetContext } from "./context.ts";
 import { mergeTarget, type MergeOutcome } from "./merge.ts";
 import { publishTarget, type PublishInput, type PublishResult } from "./publish.ts";
-import { recoverInterruptedWork, runCategory, updateCatchRates } from "./rounds.ts";
-import { finalSonarCheck, sonarCheckService, type FinalSonarResult } from "./sonar-check.ts";
-import { restoreWorkbench } from "./workbench.ts";
+import { recoverInterruptedWork, runRounds, updateCatchRates } from "./rounds.ts";
+import { SONAR_BATCH, finalSonarCheck, sonarCheckServices, type FinalSonarResult } from "./sonar-check.ts";
 
 export interface TargetOptions {
   sonar: SonarClient;
@@ -27,7 +26,10 @@ export type TargetOutcome =
 
 const FINISHED_TARGET = ["pushed", "done", "skipped", "baseline_failed"];
 
-async function installDependencies(ctx: TargetContext): Promise<void> {
+/** A checkout that may have been left mid-check becomes ready to run tests in. */
+export async function prepareCheckout(ctx: TargetContext): Promise<void> {
+  // A kill mid-check can leave a planted bug in a tracked file: put every one back first.
+  await ctx.git.restoreTracked();
   const res = await ctx.executor.exec("npm install --no-audit --no-fund", { cwd: ctx.root, timeoutMs: 20 * 60_000 });
   if (res.code !== 0) throw new Error(`npm install failed: ${(res.stderr || res.stdout).slice(-400)}`);
   // Another npm version may rewrite the lockfile; that is not a change anyone made to the project.
@@ -36,7 +38,7 @@ async function installDependencies(ctx: TargetContext): Promise<void> {
 
 /**
  * One target from start to finish (docs/02-architecture.md "A night"): baseline, scan and rounds
- * by category with a SonarQube check after each service, wrap-up, merge, final SonarQube check,
+ * with a SonarQube check on every file's new tests, wrap-up, merge, final SonarQube check,
  * and one commit pushed. Every step saves to the database first, so running it again after a
  * crash carries on where it stopped.
  */
@@ -48,9 +50,7 @@ export async function runTarget(ctx: TargetContext, options: TargetOptions): Pro
   }
   await recorder.event("target.started", { targetId: ctx.targetId, kind: ctx.targetKind });
 
-  // A kill mid-check can leave a planted bug in a tracked file: put every one back first.
-  await ctx.git.restoreTracked();
-  await installDependencies(ctx);
+  await prepareCheckout(ctx);
 
   const baseline = await ctx.executor.exec(ctx.testCommand, { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
   if (baseline.code !== 0) {
@@ -64,29 +64,42 @@ export async function runTarget(ctx: TargetContext, options: TargetOptions): Pro
   await Q.updateTarget(db, ctx.targetId, { status: "working" });
   await recoverInterruptedWork(ctx);
 
-  let complete = true;
-  for (const { category, pattern } of ctx.settings.categories) {
-    const result = await runCategory(ctx, category, pattern, {
-      onServiceDone: async (c, service) => void (await sonarCheckService(c, options.sonar, service)),
-    });
-    if (result === "stopped") {
-      complete = false;
-      break;
-    }
-  }
+  const lanes = ctx.openLanes ? await ctx.openLanes() : [ctx];
+  await recorder.event("lanes.ready", { lanes: lanes.length });
+  /** Files with new tests whose bugs are all done and that SonarQube has not seen yet. */
+  const checking = new Set<string>();
+  let sonarDown = false;
+  const uncheckedServices = async () => {
+    const working = new Set((await Q.listJobs(db, ctx.targetId)).filter((j) => ["pending", "in_progress"].includes(j.status)).map((j) => j.serviceId));
+    const withTests = new Set((await Q.listTests(db, { targetId: ctx.targetId, states: ["workbench"] })).map((t) => t.serviceId));
+    return (await Q.listServices(db, ctx.targetId)).filter((s) => s.sonarStatus === "pending" && withTests.has(s.id) && !working.has(s.id) && !checking.has(s.id));
+  };
+  const result = await runRounds(ctx, lanes, {
+    isHeld: (id) => checking.has(id),
+    onServiceDone: async (lane, service) => {
+      // New tests on a file checked in an earlier pass: it is checked again.
+      if (service.sonarStatus !== "pending") await Q.updateService(db, service.id, { sonarStatus: "pending" });
+      if (sonarDown) return; // tried again at wrap-up
+      const unchecked = await uncheckedServices();
+      const batch = unchecked.filter((s) => !checking.has(s.id));
+      if (batch.length < SONAR_BATCH) return;
+      for (const s of batch) checking.add(s.id);
+      try {
+        sonarDown = !(await sonarCheckServices(lane, options.sonar, batch));
+      } finally {
+        for (const s of batch) checking.delete(s.id);
+      }
+    },
+  });
+  const complete = result === "complete";
 
-  // Wrap-up. After a stop or the time limit, services not yet checked get their check now.
+  // Wrap-up. Files not yet checked get their check now.
   if (!complete) await recorder.event("target.wrapup", { targetId: ctx.targetId });
-  for (const service of await Q.listServices(db, ctx.targetId)) {
-    if (service.sonarStatus !== "pending") continue;
-    if ((await Q.listTests(db, { serviceId: service.id, states: ["workbench"] })).length === 0) continue;
-    await sonarCheckService(ctx, options.sonar, service);
-  }
+  await sonarCheckServices(lanes[0] ?? ctx, options.sonar, await uncheckedServices());
   await updateCatchRates(ctx);
 
   await Q.updateTarget(db, ctx.targetId, { status: "merging" });
-  for (const service of await Q.listServices(db, ctx.targetId)) await restoreWorkbench(db, ctx.root, service);
-  const merges = await mergeTarget(ctx);
+  const merges = await mergeTarget(ctx, lanes);
   const finalSonar = await finalSonarCheck(ctx, options.sonar, merges);
 
   const publish = await publishTarget(ctx, options.publish);

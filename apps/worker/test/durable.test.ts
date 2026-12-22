@@ -5,8 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runOmegaDurableTaskEpoch } from "@future-agi/omega-core";
 import { createTestDb } from "@saboteur/db/testing";
 import type { Db } from "@saboteur/db";
-import { changedPiece, mutatePatterns } from "../src/engine/pieces.ts";
-import { Git, inRanges, parseChangedLines, restoreLockfiles } from "../src/git/git.ts";
+import { Git, parseChangedLines, restoreLockfiles } from "../src/git/git.ts";
 import { LocalExecutor } from "../src/exec/executor.ts";
 import { PostgresDurableTaskJournalStore } from "../src/omega/journal-store.ts";
 
@@ -108,13 +107,6 @@ describe("git helpers", () => {
       { start: 4, end: 5 },
       { start: 12, end: 12 },
     ]);
-  });
-
-  it("builds Stryker --mutate patterns", () => {
-    const changed = parseChangedLines(diff);
-    expect(mutatePatterns([changedPiece("src/a.ts", changed.get("src/a.ts")!)])).toEqual(["src/a.ts:4-5", "src/a.ts:12-12"]);
-    expect(inRanges(5, changed.get("src/a.ts")!)).toBe(true);
-    expect(inRanges(6, changed.get("src/a.ts")!)).toBe(false);
   });
 
   it("commits without naming any path of the worker's machine, and puts lockfiles back", async () => {

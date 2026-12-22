@@ -21,6 +21,8 @@ services:
     restart: always
 
   worker:
+    # Named, because the worker also starts its Tirion sessions from this image.
+    image: saboteur-worker
     build:
       context: .
       dockerfile: docker/worker.Dockerfile
@@ -37,6 +39,8 @@ services:
       # worker must see them at the same path the host does.
       WORK_DIR: /var/lib/saboteur/work
       RUNS_DIR: /var/lib/saboteur/runs
+      TIRION_IMAGE: saboteur-worker
+      TIRION_DATA_DIR: /var/lib/saboteur/tirion
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/saboteur/work:/var/lib/saboteur/work

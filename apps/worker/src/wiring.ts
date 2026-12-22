@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import * as Q from "@saboteur/db";
 import { byCodeUnit, type JsonValue } from "@saboteur/shared";
 import { CachingAi, type ResponseStore } from "./ai/cache.ts";
@@ -36,6 +37,16 @@ export async function buildAi(db: Q.Db, config: WorkerConfig): Promise<AiClient>
       model: config.tirionModel,
       providerProfile: config.tirionProfile ?? undefined,
       reasoningEffort: config.tirionEffort ?? undefined,
+      ...(config.runEnv === "docker" && {
+        container: {
+          image: config.tirionImage,
+          memory: config.runMemory,
+          cpus: config.runCpus,
+          dataDir: config.tirionDataDir,
+          envNames: config.tirionEnv,
+        },
+        exchangeRoot: join(config.workDir, ".tirion-sessions"),
+      }),
     });
   }
   return config.aiReplay ? new CachingAi(ai, dbResponseStore(db)) : ai;

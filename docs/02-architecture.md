@@ -114,7 +114,8 @@ One Google Cloud Compute Engine VM runs Docker Compose with `web` and `worker`, 
 - Memory and CPU limits. Assumption: 4 GB and 2 CPUs, tuned after measuring.
 - No secrets in its environment. No database access.
 - Network allowed only to the npm registry and GitHub (read-only clone). Assumption: done with a Docker network and an egress proxy. To be confirmed during build.
-- Tirion and the Judge act on the checkout through the worker: the worker runs commands inside the container and reads or writes files there. The GitHub token never enters it.
+- The Judge acts on the checkout through the worker: the worker runs commands inside the container and reads or writes files there. The GitHub token never enters it.
+- Each Tirion session runs in a container of its own, from the worker's image, because Tirion runs the project's tests itself. It gets the checkout, Tirion's data folder and the few variables its AI provider needs (`TIRION_ENV`); no database address, GitHub token, encryption key or Docker socket.
 - Deleted at the end of the target's work.
 
 ## Scale and reliability

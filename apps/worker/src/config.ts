@@ -28,6 +28,12 @@ export interface WorkerConfig {
   tirionModel: string;
   tirionProfile: string | null;
   tirionEffort: string | null;
+  /** With RUN_ENV=docker each Tirion session runs in a container from this image (docs/02). */
+  tirionImage: string;
+  /** Tirion's data folder on the host (settings and sign-in). */
+  tirionDataDir: string;
+  /** Names of the only environment variables a Tirion session container receives. */
+  tirionEnv: string[];
   aiTimeoutSec: number;
   testTimeoutMs: number;
   sonarHost: string;
@@ -102,9 +108,12 @@ export function loadConfig(env: Env = process.env, cwd = process.cwd()): WorkerC
     fixturesDir,
     aiReplay: env.AI_REPLAY === "true",
     tirionBin: env.TIRION_BIN || "tirion",
-    tirionModel: env.TIRION_MODEL || "gemini-3.8-flash",
+    tirionModel: env.TIRION_MODEL || "google/gemini-3.8-flash",
     tirionProfile: opt(env, "TIRION_PROVIDER_PROFILE"),
     tirionEffort: opt(env, "TIRION_REASONING_EFFORT"),
+    tirionImage: env.TIRION_IMAGE || "saboteur-worker",
+    tirionDataDir: env.TIRION_DATA_DIR || "/var/lib/saboteur/tirion",
+    tirionEnv: (env.TIRION_ENV || "VERTEX_PROJECT,VERTEX_LOCATION").split(",").map((n) => n.trim()).filter(Boolean),
     aiTimeoutSec: int(env, "AI_TIMEOUT_SEC", 1800),
     testTimeoutMs: int(env, "TEST_TIMEOUT_MS", 10 * 60_000),
     sonarHost: httpUrl(env, "SONAR_HOST_URL") ?? "https://sonarcloud.io",

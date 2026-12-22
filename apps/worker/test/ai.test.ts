@@ -10,6 +10,7 @@ import { INSTRUCTIONS, angleForTry, buildTestWriterPack, markMutantSpans } from 
 import { SCHEMAS } from "../src/ai/roles.ts";
 import { validate } from "../src/ai/schema.ts";
 import { buildTirionArgs, readUsage } from "../src/ai/tirion-cli.ts";
+import { tirionContainerArgs } from "../src/ai/tirion-container.ts";
 
 const req = (over: Partial<AiRequest> = {}): AiRequest => ({
   role: "test_writer",
@@ -79,6 +80,24 @@ describe("tirion args", () => {
     expect(analyst).toContain("apply_patch");
     expect(analyst.join(" ")).toContain("--build-base-model muse-ember-1.1");
     expect(writer).toContain("--ephemeral");
+  });
+});
+
+describe("tirion container", () => {
+  it("shares only the checkout, the exchange folder and Tirion's data, and passes variables by name", () => {
+    const args = tirionContainerArgs("t1", { cwd: "/w/run1", exchangeDir: "/w/.tirion-sessions/a" }, ["tirion", "--cd", "/w/run1"], {
+      image: "saboteur-worker",
+      memory: "4g",
+      cpus: "2",
+      dataDir: "/data/tirion",
+      envNames: ["VERTEX_PROJECT"],
+    });
+    const valuesOf = (flag: string) => args.flatMap((a, i) => (a === flag ? [args[i + 1]] : []));
+    expect(valuesOf("-v")).toEqual(["/w/run1:/w/run1", "/w/.tirion-sessions/a:/w/.tirion-sessions/a", "/data/tirion:/home/node/.tirion"]);
+    expect(valuesOf("-e")).toEqual(["NODE_ENV=test", "CI=true", "VERTEX_PROJECT"]);
+    expect(args.join(" ")).not.toMatch(/docker\.sock|--env-file|--privileged/);
+    expect(args).toEqual(expect.arrayContaining(["--rm", "-i", "--cap-drop", "ALL"]));
+    expect(args.slice(-4)).toEqual(["saboteur-worker", "tirion", "--cd", "/w/run1"]);
   });
 });
 

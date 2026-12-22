@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JsonValue } from "@saboteur/shared";
@@ -6,6 +6,7 @@ import { runProcess } from "../exec/executor.ts";
 import { AiInfraError, AiOutputError, type AiClient, type AiRequest, type AiResult } from "./client.ts";
 import { SCHEMAS, WRITING_ROLES } from "./roles.ts";
 import { validate } from "./schema.ts";
+import { removeTirionContainer, tirionContainerArgs, tirionContainerName, type TirionContainerOptions } from "./tirion-container.ts";
 
 export interface TirionCliOptions {
   /** Path or name of the tirion executable. */
@@ -15,6 +16,10 @@ export interface TirionCliOptions {
   /** `--build-provider-profile`. */
   providerProfile?: string;
   reasoningEffort?: string;
+  /** Run each session in its own container (production). Unset: directly on this machine. */
+  container?: TirionContainerOptions;
+  /** Where the prompt schema and result files are exchanged; with `container`, a path the host shares. */
+  exchangeRoot?: string;
 }
 
 /** Tools that change files. Read-only roles have them denied for the whole session. */
@@ -73,14 +78,22 @@ export class TirionCli implements AiClient {
   }
 
   async run(req: AiRequest): Promise<AiResult> {
-    const dir = await mkdtemp(join(tmpdir(), "saboteur-tirion-"));
+    const root = this.options.exchangeRoot ?? tmpdir();
+    await mkdir(root, { recursive: true });
+    const dir = await mkdtemp(join(root, "saboteur-tirion-"));
+    const container = this.options.container;
+    const name = tirionContainerName();
     const files = { schema: join(dir, "schema.json"), result: join(dir, "result.json") };
     try {
       await writeFile(files.schema, JSON.stringify(SCHEMAS[req.role]));
       const prompt = `${req.instructions}\n\n${req.pack}`;
       let res;
       try {
-        res = await runProcess(this.options.executable ?? "tirion", buildTirionArgs(req, files, this.options), {
+        const command = [this.options.executable ?? "tirion", ...buildTirionArgs(req, files, this.options)];
+        const [file, ...args] = container
+          ? ["docker", ...tirionContainerArgs(name, { cwd: req.cwd, exchangeDir: dir }, command, container)]
+          : command;
+        res = await runProcess(file as string, args, {
           input: prompt,
           timeoutMs: (req.timeoutSec + 60) * 1000,
         });
@@ -122,6 +135,8 @@ export class TirionCli implements AiClient {
         ...readUsage(result),
       };
     } finally {
+      // Killing the docker client on a timeout does not stop the container.
+      if (container) await removeTirionContainer(name);
       await rm(dir, { recursive: true, force: true });
     }
   }

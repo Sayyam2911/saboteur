@@ -1,6 +1,7 @@
 import { connect, runMigrations } from "@saboteur/db";
 import { migrationsFolder } from "@saboteur/db/migrations";
 import { loadConfig } from "./config.ts";
+import { removeStaleTirionContainers } from "./ai/tirion-container.ts";
 import { listenForCommands } from "./listen.ts";
 import { buildAi, buildRunDeps } from "./wiring.ts";
 import { Worker } from "./worker.ts";
@@ -18,6 +19,10 @@ try {
 }
 const handle = connect(config.databaseUrl);
 await runMigrations(handle.db, migrationsFolder);
+if (config.runEnv === "docker" && config.aiMode === "tirion") {
+  const removed = await removeStaleTirionContainers();
+  if (removed > 0) log("removed Tirion sessions left by a stopped worker", { removed });
+}
 const ai = await buildAi(handle.db, config);
 
 const worker = new Worker({

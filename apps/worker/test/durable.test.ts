@@ -1,8 +1,12 @@
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runOmegaDurableTaskEpoch } from "@future-agi/omega-core";
 import { createTestDb } from "@saboteur/db/testing";
 import type { Db } from "@saboteur/db";
-import { inRanges, mutatePatterns, parseChangedLines } from "../src/git/git.ts";
+import { Git, inRanges, mutatePatterns, parseChangedLines } from "../src/git/git.ts";
+import { LocalExecutor } from "../src/exec/executor.ts";
 import { PostgresDurableTaskJournalStore } from "../src/omega/journal-store.ts";
 
 let db: Db;
@@ -111,5 +115,21 @@ describe("git helpers", () => {
     expect(mutatePatterns(["src/a.ts", "src/c.ts"], null)).toEqual(["src/a.ts", "src/c.ts"]);
     expect(inRanges(5, changed.get("src/a.ts")!)).toBe(true);
     expect(inRanges(6, changed.get("src/a.ts")!)).toBe(false);
+  });
+
+  it("never runs the watched repository's own hooks", async () => {
+    const root = await mkdtemp(join(tmpdir(), "saboteur-hooks-"));
+    try {
+      const exec = new LocalExecutor();
+      await exec.exec("git init -q && git config commit.gpgsign false && git config core.hooksPath hooks && mkdir hooks", { cwd: root });
+      await writeFile(join(root, "hooks/pre-commit"), "#!/bin/sh\nexit 1\n");
+      await chmod(join(root, "hooks/pre-commit"), 0o755);
+      await writeFile(join(root, "a.txt"), "a");
+      const git = new Git(exec, root);
+      await git.add(["a.txt"]);
+      expect(await git.commit("test: hooks stay off", { email: "saboteur@example.com" })).toMatch(/^[0-9a-f]{40}$/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });

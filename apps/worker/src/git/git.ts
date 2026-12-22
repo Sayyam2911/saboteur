@@ -77,6 +77,13 @@ export function githubAuthEnv(token: string): Record<string, string> {
   };
 }
 
+/**
+ * The watched repository's own git hooks never run (husky's pre-commit lint, for example). Its
+ * install script can point git at any file, and commits happen on the worker's machine, outside the
+ * sealed run container and next to its secrets.
+ */
+const GIT = "git -c core.hooksPath=/dev/null -c core.fsmonitor=false";
+
 /** Thin wrapper over the git CLI, run through the same executor as the tests. */
 export class Git {
   private readonly executor: Executor;
@@ -87,13 +94,13 @@ export class Git {
   }
 
   async run(args: string, timeoutMs = 10 * 60_000, env?: Record<string, string>): Promise<string> {
-    const res = await this.executor.exec(`git ${args}`, { cwd: this.cwd, timeoutMs, env });
+    const res = await this.executor.exec(`${GIT} ${args}`, { cwd: this.cwd, timeoutMs, env });
     if (res.code !== 0) throw new GitError(args, res);
     return res.stdout;
   }
 
   async tryRun(args: string, env?: Record<string, string>): Promise<ExecResult> {
-    return this.executor.exec(`git ${args}`, { cwd: this.cwd, timeoutMs: 10 * 60_000, env });
+    return this.executor.exec(`${GIT} ${args}`, { cwd: this.cwd, timeoutMs: 10 * 60_000, env });
   }
 
   async head(): Promise<string> {

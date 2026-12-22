@@ -8,7 +8,7 @@ import type { AiClient, AiRequest } from "../src/ai/client.ts";
 import { FixtureAi } from "../src/ai/fake.ts";
 import { INSTRUCTIONS, angleForTry, buildTestWriterPack, markMutantSpans } from "../src/ai/prompts.ts";
 import { SCHEMAS } from "../src/ai/roles.ts";
-import { validate } from "../src/ai/schema.ts";
+import { validate, withoutLimits, type Schema } from "../src/ai/schema.ts";
 import { buildTirionArgs, readUsage } from "../src/ai/tirion-cli.ts";
 import { tirionContainerArgs } from "../src/ai/tirion-container.ts";
 
@@ -34,6 +34,21 @@ describe("schema validation", () => {
     const base = { headline: "h", captions: [] };
     expect(validate(SCHEMAS.reporter, { ...base, patterns: ["a", "b", "c"] })).toEqual([]);
     expect(validate(SCHEMAS.reporter, { ...base, patterns: ["a", "b", "c", "d"] })[0]).toContain("more than 3");
+  });
+});
+
+describe("schemas for tirion", () => {
+  const SUPPORTED = new Set(["type", "properties", "required", "additionalProperties", "items", "enum", "anyOf"]);
+  const keywords = (s: Schema): string[] => [
+    ...Object.keys(s),
+    ...Object.values(s.properties ?? {}).flatMap(keywords),
+    ...(s.items ? keywords(s.items) : []),
+  ];
+  it("uses only the keywords tirion supports, for every role", () => {
+    for (const schema of Object.values(SCHEMAS)) {
+      expect(keywords(withoutLimits(schema)).filter((k) => !SUPPORTED.has(k))).toEqual([]);
+    }
+    expect(withoutLimits(SCHEMAS.test_writer)).toEqual(SCHEMAS.test_writer);
   });
 });
 

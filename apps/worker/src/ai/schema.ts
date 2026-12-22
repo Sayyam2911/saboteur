@@ -13,6 +13,19 @@ export interface Schema {
   maxLength?: number;
 }
 
+/**
+ * The same schema without length and count limits, which `tirion --output-schema` refuses. The
+ * limits are stated in the role instructions and still checked on the answer by `validate`.
+ */
+export function withoutLimits(schema: Schema): Schema {
+  const { maxItems: _items, minLength: _min, maxLength: _max, properties, items, ...rest } = schema;
+  return {
+    ...rest,
+    ...(properties && { properties: Object.fromEntries(Object.entries(properties).map(([k, v]) => [k, withoutLimits(v)])) }),
+    ...(items && { items: withoutLimits(items) }),
+  };
+}
+
 /** Returns a list of problems; empty means the value matches. */
 export function validate(schema: Schema, value: unknown, path = "$"): string[] {
   const errors: string[] = [];

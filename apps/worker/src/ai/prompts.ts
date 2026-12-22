@@ -28,6 +28,7 @@ ROLE: bug analyst. A test that looked sensible fails on the real code. Decide wh
 
 Rules:
 - Every claim must point to the failing test and the output as evidence.
+- summary: one or two short sentences, at most 200 characters.
 - intentQuestion: one yes/no question about what the code should do, that a person can answer without reading the test, for example "Should refund(600) on a 500 payment be rejected?".
 - verdict: likely_bug, unclear, or bad_test (the test itself is wrong).
 - lines: the file and line numbers that support your reasoning.
@@ -61,7 +62,8 @@ ROLE: reporter. You write only short captions. Every number in the report comes 
 Rules:
 - headline: one sentence about the night.
 - patterns: at most three, one sentence each, that the job journal supports (for example "6 of 8 services had boundary checks no test noticed").
-- captions: one sentence per service that had new tests.`,
+- captions: one sentence per service that had new tests.
+- Keep the headline, each pattern and each caption under 200 characters.`,
 };
 
 // ---- test writer starting pack ---------------------------------------------------------------

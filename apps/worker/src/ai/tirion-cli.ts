@@ -5,7 +5,7 @@ import type { JsonValue } from "@saboteur/shared";
 import { runProcess } from "../exec/executor.ts";
 import { AiInfraError, AiOutputError, type AiClient, type AiRequest, type AiResult } from "./client.ts";
 import { SCHEMAS, WRITING_ROLES } from "./roles.ts";
-import { validate } from "./schema.ts";
+import { validate, withoutLimits } from "./schema.ts";
 import { removeTirionContainer, tirionContainerArgs, tirionContainerName, type TirionContainerOptions } from "./tirion-container.ts";
 
 export interface TirionCliOptions {
@@ -85,7 +85,7 @@ export class TirionCli implements AiClient {
     const name = tirionContainerName();
     const files = { schema: join(dir, "schema.json"), result: join(dir, "result.json") };
     try {
-      await writeFile(files.schema, JSON.stringify(SCHEMAS[req.role]));
+      await writeFile(files.schema, JSON.stringify(withoutLimits(SCHEMAS[req.role])));
       const prompt = `${req.instructions}\n\n${req.pack}`;
       let res;
       try {
@@ -120,7 +120,8 @@ export class TirionCli implements AiClient {
         throw new AiOutputError("tirion's answer did not match the required schema");
       }
       if (res.code !== 0 || !result) {
-        throw new AiInfraError(`tirion exited with ${res.code}: ${res.stderr.trim().slice(-500)}`);
+        // Exit code 2 is a refused command line: the same call would fail again every time.
+        throw new AiInfraError(`tirion exited with ${res.code}: ${res.stderr.trim().slice(-500)}`, res.code !== 2);
       }
 
       const output = result.structured_output as JsonValue | undefined;

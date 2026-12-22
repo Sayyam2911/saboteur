@@ -41,6 +41,8 @@ export interface TargetContext {
    * works its files one after another in its own checkout.
    */
   openLanes?(): Promise<TargetContext[]>;
+  /** Wait for a free slot before working a file. Without it, a lane works whenever it can. */
+  inTurn?(fn: () => Promise<void>): Promise<void>;
 }
 
 /** Thrown to unwind out of the engine when `shouldStop()` turns true in the middle of a wait. */

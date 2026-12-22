@@ -17,6 +17,7 @@ import { prepareCheckout, runTarget } from "../engine/target.ts";
 import { upsertSummaryComment } from "../engine/publish.ts";
 import type { Checkout, RunEnvironment } from "../env/environment.ts";
 import type { GitHub } from "../github/client.ts";
+import { Slots } from "./slots.ts";
 import { Git, type ChangedLines } from "../git/git.ts";
 import { loadDependencies } from "../judge/judge.ts";
 import { buildReport, collectPrCommentInput, renderMainPrBody, renderPrComment } from "../report/report.ts";
@@ -222,6 +223,8 @@ function recordedAi(ai: AiClient, recorder: Recorder, spending: Spending): AiCli
 interface Night {
   recorder: Recorder;
   spending: Spending;
+  /** What the pull requests and main's lanes share. Null when only one thing runs at a time. */
+  slots: Slots | null;
   shouldStop(): boolean;
 }
 
@@ -267,7 +270,8 @@ async function openLanes(deps: RunDeps, runId: string, plan: TargetPlan, night: 
       const checkout = await deps.env.open({ key: laneKey(runId, plan, i + 1), repoUrl: deps.repoUrl, sha: plan.headSha });
       const ctx = await openCtx(deps, runId, plan, checkout, night, null);
       await prepareCheckout(ctx);
-      return ctx;
+      const { slots } = night;
+      return slots ? { ...ctx, inTurn: (fn: () => Promise<void>) => slots.use(fn) } : ctx;
     }),
   );
 }
@@ -380,8 +384,9 @@ async function runOneTarget(deps: RunDeps, runId: string, plan: TargetPlan, nigh
       await releaseTarget(deps, runId, plan);
       return;
     }
+    const work = () => workTarget(deps, runId, plan, night);
     const steps: OmegaDurableTaskStepDefinition[] = [
-      { stepId: "work", stepKind: "activity", input: { targetId: plan.id }, handler: async () => ({ result: json(await workTarget(deps, runId, plan, night)) }) },
+      { stepId: "work", stepKind: "activity", input: { targetId: plan.id }, handler: async () => ({ result: json(await (plan.kind === "pr" && night.slots ? night.slots.use(work) : work())) }) },
     ];
     if (plan.kind === "pr") {
       steps.push(
@@ -461,7 +466,8 @@ export async function executeRun(deps: RunDeps, runId: string): Promise<RunStatu
     return true;
   };
   const shouldStop = () => deps.signals.stop || deps.now().getTime() >= wrapUpAt || overBudget();
-  const night: Night = { recorder, spending, shouldStop };
+  const slots = deps.parallelFiles > 1 ? new Slots(deps.parallelFiles) : null;
+  const night: Night = { recorder, spending, slots, shouldStop };
 
   const prepare = await runPhase(deps, runId, "prepare", [
     { stepId: "plan", stepKind: "activity", input: { runId }, handler: async () => ({ result: json(await planTargets(deps, runId)) }) },
@@ -476,17 +482,25 @@ export async function executeRun(deps: RunDeps, runId: string): Promise<RunStatu
   await Q.updateRun(db, runId, { status: "working" });
   await recorder.event("run.planned", { targets: plans.map((p) => ({ kind: p.kind, pr: p.prNumber, skip: p.skip })) });
 
-  const work = async (queue: TargetPlan[]) => {
-    for (let plan = queue.shift(); plan; plan = queue.shift()) {
-      if (shouldStop()) await Q.updateRun(db, runId, { status: "wrapping_up" });
-      await runOneTarget(deps, runId, plan, night);
-    }
+  const work = async (plan: TargetPlan) => {
+    if (shouldStop()) await Q.updateRun(db, runId, { status: "wrapping_up" });
+    await runOneTarget(deps, runId, plan, night);
   };
   const pulls = plans.filter((p) => p.kind === "pr");
-  const sideBySide = await Promise.allSettled(Array.from({ length: Math.max(1, deps.parallelFiles) }, () => work(pulls)));
-  const crashed = sideBySide.find((r) => r.status === "rejected");
-  if (crashed) throw crashed.reason;
-  await work(plans.filter((p) => p.kind === "main"));
+  const mains = plans.filter((p) => p.kind === "main");
+  if (slots) {
+    // The pull requests ask for their slots first. Main starts with the first slot they leave, while
+    // the rest of them, their reviews and their comments go on.
+    const first = pulls.map((p) => work(p));
+    const rest = mains.map(async (p) => {
+      if (!FINISHED_TARGET.includes((await Q.listTargets(db, runId)).find((t) => t.id === p.id)?.status ?? "")) await slots.use(async () => {});
+      await work(p);
+    });
+    const crashed = (await Promise.allSettled([...first, ...rest])).find((r) => r.status === "rejected");
+    if (crashed) throw crashed.reason;
+  } else {
+    for (const plan of [...pulls, ...mains]) await work(plan);
+  }
 
   const status = await finalStatus(deps, runId);
   const finish = await runPhase(deps, runId, "finish", [

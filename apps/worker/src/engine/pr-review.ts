@@ -237,6 +237,7 @@ export interface ReviewResult {
 
 /** The PR reviewer, after the PR's tests are done. Reports only what a failing test proves. */
 export async function reviewPr(ctx: TargetContext, gh: GitHub, pr: Pick<PullInfo, "number" | "title" | "body">): Promise<ReviewResult> {
+  await ctx.recorder.event("review.started", { pr: pr.number });
   const diff = await gh.getPullDiff(pr.number);
   const missed = await missedBugsOf(ctx);
   const res = await retryInfra(ctx, "pr_reviewer", () =>

@@ -127,7 +127,7 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
         <div style={{ marginTop: 40 }}>
           <div className="row" style={{ justifyContent: "space-between" }}>
             <span style={{ fontSize: 18 }}>
-              <b style={{ fontWeight: 500 }}>{counts.done}</b> of {counts.total} jobs done · <span style={{ color: "#7FA0FF" }}>{counts.accepted} new test{counts.accepted === 1 ? "" : "s"}</span>
+              <b style={{ fontWeight: 500 }}>{counts.done}</b> of {counts.total} missed bugs worked on · <span style={{ color: "#7FA0FF" }}>{counts.accepted} new test{counts.accepted === 1 ? "" : "s"}</span>
             </span>
             {run && !run.stopRequested ? <CommandButton type="stop_run" label="Stop and wrap up" className="btn btn-sm btn-ghost-night" /> : null}
           </div>
@@ -185,7 +185,7 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
                 </div>
               </>
             ) : (
-              <p style={{ margin: 0, fontSize: 18, color: "#A7B0CC" }}>{run?.status === "queued" ? "Waiting for the worker to pick the run up." : "Between jobs: scanning, merging or checking with SonarQube."}</p>
+              <p style={{ margin: 0, fontSize: 18, color: "#A7B0CC" }}>{run?.status === "queued" ? "Waiting for the worker to pick the run up." : "Between tests: planting bugs, reviewing a pull request, merging or checking with SonarQube."}</p>
             )}
           </section>
 

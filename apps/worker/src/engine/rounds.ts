@@ -128,7 +128,7 @@ export async function runRounds(ctx: TargetContext, lanes: readonly TargetContex
           // Taken before looking, so a file that turns up in between is not missed.
           const change = nextChange();
           const next = await claim();
-          if (next) await work(lane, next).finally(() => release(next.id));
+          if (next) await (lane.inTurn ? lane.inTurn(() => work(lane, next)) : work(lane, next)).finally(() => release(next.id));
           else if (scanDone) break;
           else await change;
         }

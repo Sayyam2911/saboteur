@@ -276,6 +276,27 @@ describe("executeRun", () => {
     expect(w.gh.comments.size).toBe(1);
   });
 
+  it("starts main while a pull request is still being reviewed", async () => {
+    const inner = new FixtureAi([WRITER, REVIEWER, REPORTER]);
+    let mainWorked = () => {};
+    const main = new Promise<void>((resolve) => (mainWorked = resolve));
+    let writers = 0;
+    const ai: AiClient = {
+      run: async (r) => {
+        if (r.role === "pr_reviewer") await main; // never ends if main waits for the review
+        if (r.role === "file_writer" && ++writers === 2) mainWorked();
+        return inner.run(r);
+      },
+    };
+    const w = (world = await makeWorld(ai));
+    w.deps.parallelFiles = 2;
+    await openPr(w);
+    const runId = await w.newRun();
+    expect(await executeRun(w.deps, runId)).toBe("complete");
+    expect((await Q.listTargets(w.deps.db, runId)).map((t) => t.status)).toEqual(["pushed", "pushed"]);
+    expect(inner.calls.map((c) => c.role)).toEqual(["file_writer", "file_writer", "pr_reviewer", "reporter"]);
+  });
+
   it("resumes after a crash: finished work replays, nothing is pushed or opened twice", async () => {
     const ai = new FixtureAi([WRITER, REPORTER]);
     const w = (world = await makeWorld(ai));

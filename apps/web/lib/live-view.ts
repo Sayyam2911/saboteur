@@ -89,6 +89,20 @@ export function describeEvent(type: string, payload: unknown): { text: string; t
       return { text: `Scan of ${str(payload, "category") || "the code"}s done.`, tone: "plain" };
     case "scan.failed":
       return { text: "One piece of code could not be scanned. Moving on without it.", tone: "bad" };
+    case "files.chosen":
+      return { text: `Found ${str(payload, "files")} files with logic to check.`, tone: "plain" };
+    case "bugs.invented": {
+      const n = (payload as { bugs?: unknown[] } | null)?.bugs?.length ?? 0;
+      return { text: `Invented ${n} realistic bug${n === 1 ? "" : "s"} for ${file(str(payload, "file"))}.`, tone: "plain" };
+    }
+    case "bug.refused":
+      return { text: `Dropped a bug in ${file(str(payload, "file"))}: the compiler would have caught it.`, tone: "plain" };
+    case "review.started":
+      return { text: `Reviewing pull request #${str(payload, "pr")} for logic mistakes.`, tone: "plain" };
+    case "review.done":
+      return { text: `Finished reviewing pull request #${str(payload, "pr")}.`, tone: "good" };
+    case "target.done":
+      return { text: "Finished testing this target.", tone: "good" };
     case "job.started":
       return { text: `Hunting a bug in ${file(str(payload, "service"))}.`, tone: "plain" };
     case "ai.session":

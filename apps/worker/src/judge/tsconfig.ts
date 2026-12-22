@@ -2,6 +2,8 @@ import { dirname, join, posix, relative, sep } from "node:path";
 import ts from "typescript";
 
 export interface ProjectConfig {
+  /** The config file itself, repo-relative. */
+  path: string;
   options: ts.CompilerOptions;
   /** Path aliases such as `@/*`, with the repo-relative folders they stand for. */
   aliases: { prefix: string; folders: string[] }[];
@@ -57,6 +59,7 @@ export function projectConfig(root: string, fileRel?: string): ProjectConfig | n
     candidates[0] ||
     main;
   return {
+    path: toPosix(relative(root, String(chosen.options.configFilePath ?? configPath))),
     options: { ...chosen.options, ...ONE_FILE },
     aliases: aliasesOf(root, (fileRel === undefined ? candidates.find((c) => c.options.paths) : chosen)?.options ?? chosen.options),
     declarations: chosen.fileNames.filter((f) => f.endsWith(".d.ts")),

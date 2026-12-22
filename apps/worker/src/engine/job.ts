@@ -86,6 +86,12 @@ export async function readDirectImports(ctx: TargetContext, servicePath: string,
   return out.slice(0, 8);
 }
 
+/** Lets the writer find its type errors before the Judge does. Undefined for a project without TypeScript settings. */
+function typeCheckCommand(root: string, file: string): string | undefined {
+  const config = projectConfig(root, file);
+  return config ? `npx tsc --noEmit -p ${config.path}` : undefined;
+}
+
 /** The Judge's checks as the dashboard shows them: all passed, or passed up to the one that failed. */
 function checkResults(failed?: Rejection): JsonValue {
   const at = failed ? JUDGE_CHECKS.indexOf(failed.reason as (typeof JUDGE_CHECKS)[number]) : JUDGE_CHECKS.length;
@@ -244,6 +250,7 @@ async function runSession(ctx: TargetContext, service: ServiceRow, bugs: readonl
     imports: await readDirectImports(ctx, service.path, source),
     allowedImports: [...ctx.dependencies].sort(byCodeUnit),
     testCommand: ctx.testCommand,
+    typeCheckCommand: typeCheckCommand(ctx.root, wb),
     workbenchPath: wb,
     workbenchContent: previousWorkbench,
     angle,

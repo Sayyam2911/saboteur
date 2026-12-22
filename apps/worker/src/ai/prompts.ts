@@ -61,7 +61,7 @@ Rules:
 - Import only: the project's dependencies, Node built-ins and relative paths.
 - Do not mock the module under test or its own pure helpers. Mock only what crosses a boundary: network, database, clock, randomness.
 - Match the project's test style, but do not copy an existing test and change a value.
-- The tests are type-checked, and SonarQube checks their quality: no unused imports or variables, no \`any\`, no empty functions, no commented-out code.
+- The tests are type-checked like the rest of the project: give every object all the fields its type requires (a small helper that fills in defaults is fine). SonarQube also checks their quality: no unused imports or variables, no \`any\`, no empty functions, no commented-out code.
 - Every dependency is installed already. Do not install, update or remove packages.
 - Run the test command on the workbench file yourself (that file only, never the whole suite) to fix simple mistakes before you answer.
 - Be quick: read only the files you need, and do not spend long on one bug while others wait.
@@ -190,6 +190,7 @@ export interface FileWriterPackInput {
   imports: { path: string; content: string }[];
   allowedImports: string[];
   testCommand: string;
+  typeCheckCommand?: string;
   workbenchPath: string;
   workbenchContent: string;
   angle: AttemptAngle;
@@ -246,6 +247,7 @@ export function buildFileWriterPack(p: FileWriterPackInput): string {
   parts.push(
     `### Allowed imports\nRelative paths, Node built-ins and: ${p.allowedImports.join(", ") || "(none)"}.`,
     `### Test command\n\`${p.testCommand}\``,
+    ...(p.typeCheckCommand ? [`### Type check\nRun it once when your tests pass, and fix any error in the workbench file:\n\`${p.typeCheckCommand}\``] : []),
     p.workbenchContent.trim()
       ? fenced(`Workbench file now: ${p.workbenchPath} (earlier accepted tests; keep them unchanged)`, p.workbenchContent)
       : `### Workbench file\n\`${p.workbenchPath}\` does not exist yet. Create it.`,

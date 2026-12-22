@@ -32,6 +32,7 @@ describe("a project whose tsconfig.json only holds references", () => {
   it("type-checks with the config that covers the file, or its folder for a new file", async () => {
     expect(await typeErrors(root, "src/lib/good.ts")).toBeNull();
     expect((await typeErrors(root, "src/lib/bad.ts"))?.detail).toContain("line 2");
+    expect(projectConfig(root, "src/lib/new.test.ts")?.path).toBe("tsconfig.app.json");
     expect(projectConfig(root, "src/lib/new.test.ts")?.aliases).toEqual([{ prefix: "@/", folders: ["src"] }]);
   });
 

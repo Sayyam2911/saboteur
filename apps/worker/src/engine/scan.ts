@@ -60,6 +60,8 @@ export function strykerCommand(runner: "vitest" | "jest", patterns: readonly str
     "npx stryker run",
     `--testRunner ${runner}`,
     "--coverageAnalysis perTest",
+    // Mutants in code that runs once at import cannot be switched per test: each costs a full suite run.
+    "--ignoreStatic",
     "--incremental",
     `--incrementalFile ${STRYKER_INCREMENTAL}`,
     "--reporters json",

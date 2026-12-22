@@ -201,6 +201,7 @@ describe("strykerCommand", () => {
     const cmd = strykerCommand("vitest", ["src/a.ts:1-5", "src/b.ts"]);
     expect(cmd).toContain("--coverageAnalysis perTest");
     expect(cmd).toContain("--incremental");
+    expect(cmd).toContain("--ignoreStatic");
     expect(cmd).toContain('--mutate "src/a.ts:1-5,src/b.ts"');
     expect(cmd.match(/--mutate/g)).toHaveLength(1);
     expect(cmd).not.toContain("jsonReporter");

@@ -3,10 +3,12 @@
 # so `docker compose kill worker` (the kill test) loses nothing that was saved.
 #
 #   cp .env.example .env    # fill in the values
-#   sudo install -d -o 1000 -g 1000 /var/lib/saboteur/work /var/lib/saboteur/runs
+#   sudo install -d -o 1000 -g 1000 /var/lib/saboteur/work /var/lib/saboteur/runs /var/lib/saboteur/tirion
 #   export DOCKER_GID=$(getent group docker | cut -d: -f3)
 #   docker build -t saboteur-runner docker/runner
-#   docker compose up -d --build
+#   docker compose build
+#   docker compose run --rm worker tirion auth login --setup    # once: connect Tirion's AI provider
+#   docker compose up -d
 
 services:
   web:
@@ -39,4 +41,6 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/lib/saboteur/work:/var/lib/saboteur/work
       - /var/lib/saboteur/runs:/var/lib/saboteur/runs
+      # Tirion's sign-in and settings, kept when the container is replaced.
+      - /var/lib/saboteur/tirion:/home/node/.tirion
     restart: always

@@ -3,14 +3,26 @@
 FROM node:22-bookworm-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git ca-certificates curl docker.io \
+ && apt-get install -y --no-install-recommends git ca-certificates curl docker.io gnupg \
  && rm -rf /var/lib/apt/lists/*
 
-# Tirion's CLI: pass the install command for your Tirion release at build time, for example
-#   docker compose build --build-arg TIRION_INSTALL="npm i -g <tirion package>" worker
-# or mount the binary and set TIRION_BIN. Without it, AI_MODE=offline still works.
+# Tirion's CLI, from Sonar's official installer (it checks the release's signature with gpg),
+# installed for the unprivileged user that runs it. TIRION_INSTALL replaces the command, or "none"
+# leaves Tirion out (AI_MODE=offline still works). Its sign-in lives in /home/node/.tirion, a folder
+# on the host (docker-compose.yml), never in the image.
 ARG TIRION_INSTALL=""
-RUN if [ -n "$TIRION_INSTALL" ]; then sh -c "$TIRION_INSTALL"; else echo "Tirion not installed in this image (TIRION_INSTALL is empty)"; fi
+ENV PATH=/home/node/.local/bin:$PATH
+USER node
+RUN set -e; \
+  if [ "$TIRION_INSTALL" = "none" ]; then echo "Tirion left out of this image"; \
+  elif [ -n "$TIRION_INSTALL" ]; then HOME=/home/node sh -c "$TIRION_INSTALL"; \
+  else \
+    curl --proto '=https' -fsSL https://raw.githubusercontent.com/tirioncode/tirion/main/install.sh -o /tmp/install-tirion.sh; \
+    HOME=/home/node sh /tmp/install-tirion.sh --no-app --no-shell-update; \
+    rm /tmp/install-tirion.sh; \
+    tirion --version; \
+  fi
+USER root
 
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json ./

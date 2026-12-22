@@ -6,6 +6,7 @@ import { JUDGE_STABILITY_RUNS, byCodeUnit, type JudgeReason } from "@saboteur/sh
 import { shQuote, trimOutput, type Executor } from "../exec/executor.ts";
 import { PlantError, withPlantedMutant, type PlantSpec } from "../mutants/plant.ts";
 import { checkDuplicate, checkImports, checkReadsSource, checkSyntax, checkToStringOnImports, testsOf, type CheckFailure } from "./static.ts";
+import { projectConfig } from "./tsconfig.ts";
 import type { ExtractedTest } from "./test-source.ts";
 
 /** Something outside the test failed (a mutant that won't parse, a missing file). It is not a try. */
@@ -77,6 +78,7 @@ export function changedPaths(before: TreeSnapshot, after: TreeSnapshot): string[
   return [...changed].sort(byCodeUnit);
 }
 
+/** What a test may import by name: the project's dependencies and its path aliases, such as `@/*`. */
 export async function loadDependencies(root: string): Promise<Set<string>> {
   const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as Record<string, unknown>;
   const names = new Set<string>();
@@ -84,6 +86,7 @@ export async function loadDependencies(root: string): Promise<Set<string>> {
     const group = pkg[key];
     if (group && typeof group === "object") for (const n of Object.keys(group)) names.add(n);
   }
+  for (const { prefix } of projectConfig(root)?.aliases ?? []) names.add(`${prefix}*`);
   return names;
 }
 
@@ -118,13 +121,10 @@ export function instructionFor(reason: JudgeReason, detail: string, workbenchRel
 
 /** The first type error of one file, and where in the file it is. */
 export async function typeErrors(root: string, fileRel: string): Promise<(CheckFailure & { position: number }) | null> {
-  const configPath = ts.findConfigFile(root, ts.sys.fileExists, "tsconfig.json");
-  if (!configPath) return null;
-  const read = ts.readConfigFile(configPath, ts.sys.readFile);
-  if (read.error) return null;
-  const parsed = ts.parseJsonConfigFileContent(read.config, ts.sys, root);
+  const config = projectConfig(root, fileRel);
+  if (!config) return null;
   const file = join(root, fileRel);
-  const program = ts.createProgram({ rootNames: [file], options: { ...parsed.options, noEmit: true } });
+  const program = ts.createProgram({ rootNames: [file, ...config.declarations], options: config.options });
   const sf = program.getSourceFile(file);
   if (!sf) return null;
   const diag = [...program.getSyntacticDiagnostics(sf), ...program.getSemanticDiagnostics(sf)].find(

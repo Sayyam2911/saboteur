@@ -94,11 +94,12 @@ export function checkImports(
 ): CheckFailure | null {
   const sf = sourceFileOf(fileName, source);
   const allowedList = [...projectDependencies].sort(byCodeUnit).join(", ");
+  const aliases = [...projectDependencies].filter((d) => d.endsWith("/*")).map((d) => d.slice(0, -1));
   for (const { specifier } of collectImports(sf)) {
     if (specifier === "<computed>") {
       return { reason: "forbidden_import", detail: "Imports must be plain string literals, not computed paths." };
     }
-    if (specifier.startsWith(".")) continue;
+    if (specifier.startsWith(".") || aliases.some((a) => specifier.startsWith(a))) continue;
     if (BUILTINS.has(specifier)) {
       const bare = specifier.replace(/^node:/, "");
       if (DENIED_BUILTINS.has(bare)) {

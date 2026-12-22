@@ -18,6 +18,7 @@ import {
   type TreeSnapshot,
 } from "../judge/judge.ts";
 import { collectImports, testsOf } from "../judge/static.ts";
+import { projectConfig } from "../judge/tsconfig.ts";
 import type { ExtractedTest } from "../judge/test-source.ts";
 import { PlantError, withPlantedMutant, type PlantSpec } from "../mutants/plant.ts";
 import { buildSourceMap, parse, toOffset } from "../mutants/analyze.ts";
@@ -65,14 +66,16 @@ async function plantSpecOf(ctx: TargetContext, service: ServiceRow, m: MutantRow
   };
 }
 
-/** Resolve a service's direct relative imports to files and read them (capped). */
+/** Read the project files a service imports directly, by relative path or path alias (capped). */
 export async function readDirectImports(ctx: TargetContext, servicePath: string, source: string, maxChars = 20_000) {
   const out: { path: string; content: string }[] = [];
   const dir = posix.dirname(servicePath);
+  const aliases = projectConfig(ctx.root, servicePath)?.aliases ?? [];
   for (const { specifier } of collectImports(parse(servicePath, source))) {
-    if (!specifier.startsWith(".")) continue;
-    const base = posix.normalize(posix.join(dir, specifier));
-    for (const candidate of [`${base}.ts`, `${base}.tsx`, posix.join(base, "index.ts"), base]) {
+    const alias = aliases.find((a) => specifier.startsWith(a.prefix));
+    if (!alias && !specifier.startsWith(".")) continue;
+    const bases = alias ? alias.folders.map((f) => posix.join(f, specifier.slice(alias.prefix.length))) : [posix.join(dir, specifier)];
+    for (const candidate of bases.flatMap((base) => [`${base}.ts`, `${base}.tsx`, posix.join(base, "index.ts"), base])) {
       const content = await readIfExists(join(ctx.root, candidate));
       if (content) {
         out.push({ path: candidate, content: clip(content, maxChars) });

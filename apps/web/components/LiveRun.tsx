@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { clock } from "@/lib/format.ts";
+import { bugDiff, type DiffLine } from "@/lib/bug-diff.ts";
 import type { LiveSnapshot } from "@/lib/live-view.ts";
 import { Nox } from "./Nox.tsx";
 import { CommandButton } from "./CommandButton.tsx";
@@ -12,6 +13,31 @@ import { CommandButton } from "./CommandButton.tsx";
 // Polls the journal every 3 seconds; when the run ends, the page reloads into the report.
 
 const POLL_MS = 3_000;
+
+const SIGN: Record<DiffLine["kind"], string> = { same: " ", removed: "-", added: "+" };
+
+/** One-line bugs read as `before → after`; longer ones as a small diff. */
+function BugChange({ original, replacement }: { original: string; replacement: string }) {
+  const lines = bugDiff(original, replacement);
+  if (!lines)
+    return (
+      <>
+        <span style={{ color: "#8D97B8", textDecoration: "line-through" }}>{original.trim()}</span>
+        <span style={{ color: "#8D97B8" }}> → </span>
+        <mark style={{ color: "#04060D", background: "#FF8A3D", padding: "0 .1em", borderRadius: ".08em" }}>{replacement.trim() || "(removed)"}</mark>
+      </>
+    );
+  return (
+    <div className="bug-diff" role="group" aria-label="The planted change" tabIndex={0}>
+      {lines.map((l, i) => (
+        <div key={i} className={l.kind}>
+          <span className="sign">{SIGN[l.kind]}</span>
+          <span>{l.text || " "}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone: string }) {
   const [snap, setSnap] = useState(initial);
@@ -156,9 +182,7 @@ export function LiveRun({ initial, timeZone }: { initial: LiveSnapshot; timeZone
                           With this bug, {m.description}.
                         </span>
                       ) : null}
-                      <span style={{ color: "#5A6690", textDecoration: "line-through" }}>{m.original}</span>
-                      <span style={{ color: "#8D97B8" }}> → </span>
-                      <mark style={{ color: "#04060D", background: "#FF8A3D", padding: "0 .1em", borderRadius: ".08em" }}>{m.replacement.trim() ? m.replacement : "(removed)"}</mark>
+                      <BugChange original={m.original} replacement={m.replacement} />
                     </div>
                   ))}
                 </div>

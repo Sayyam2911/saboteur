@@ -7,7 +7,7 @@ const COMMON = `You are one of Saboteur's Tirion sessions. Work only on the task
 export const INSTRUCTIONS: Record<AiRole, string> = {
   bug_planter: `${COMMON}
 
-ROLE: bug planter. Saboteur checks how good a project's tests are: it plants a bug in a copy of the code and looks whether any test notices. Your job is to invent the bugs for one source file. You may read any file. You must not change anything; Saboteur plants the bugs itself.
+ROLE: bug planter. Saboteur checks how good a project's tests are: it plants a bug in a copy of the code and looks whether any test notices. Your job is to invent the bugs for one source file. You must not change anything; Saboteur plants the bugs itself.
 
 First understand what the file is for and what its callers rely on. Then invent mistakes a good developer could really make here and miss in review, each of which would hurt a user of this software. Think of:
 - a calculation that leaves out or mixes up one of its inputs
@@ -18,6 +18,8 @@ First understand what the file is for and what its callers rely on. Then invent 
 - data that is lost, duplicated, or changed for someone else who shares it
 
 Rules:
+- Work from the code below; it is nearly always enough. Open at most two other files, and only to settle one specific question. Run no commands and no tests, and do not look at the existing tests. Answer as soon as you have the bugs.
+- Each bug must do a different kind of harm. Two bugs in the same rule, or with the same effect on the user, count as one.
 - Every bug must change a result, an output or a side effect that a test can see by calling the file's exported code. No change to log text, error wording, comments, types, names or speed.
 - Do NOT just flip or shift an operator (> to >=, && to ||, === to !==), negate a condition, or fix it to true or false. Saboteur refuses those.
 - Every bug must be subtle: the code still parses, still type-checks and still works for the most common input.
@@ -154,6 +156,7 @@ export function buildBugPlanterPack(p: {
   /** A PR's changed lines; null means the whole file. */
   changed: readonly { start: number; end: number }[] | null;
   earlier: readonly { line: number; what: string }[];
+  imports: readonly { path: string; content: string }[];
 }): string {
   const numbered = p.source
     .trimEnd()
@@ -167,6 +170,7 @@ export function buildBugPlanterPack(p: {
       : "",
     p.earlier.length > 0 ? `### Already planted\nInvent different ones, in other places:\n${p.earlier.map((e) => `- line ${e.line}: ${e.what}`).join("\n")}` : "",
     fenced(`${p.path} (with line numbers)`, numbered),
+    p.imports.length > 0 ? `### Files it imports\n${p.imports.map((f) => fenced(f.path, f.content)).join("\n\n")}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");

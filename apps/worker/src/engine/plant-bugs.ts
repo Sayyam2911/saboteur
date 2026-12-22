@@ -9,10 +9,12 @@ import { withPlantedMutant, type PlantSpec } from "../mutants/plant.ts";
 import { buildSourceMap, toOffset } from "../mutants/analyze.ts";
 import { acceptBugs, type RealisticBug } from "../mutants/realistic.ts";
 import { StopRequested, type TargetContext } from "./context.ts";
-import { retryInfra } from "./job.ts";
+import { readDirectImports, retryInfra } from "./job.ts";
 
 /** Bugs asked for in one pass over a file. Some are always caught or refused; at most three become jobs. */
 export const BUGS_ASKED = 5;
+/** How much of each imported file the AI is shown: enough for its types. */
+const IMPORT_CHARS = 6_000;
 /** A run with a bug planted may take this many times as long as without: some bugs never end. */
 const SLOWEST = 5;
 const SHORTEST_LIMIT_MS = 60_000;
@@ -28,6 +30,7 @@ export async function inventBugs(ctx: TargetContext, file: FileToPlant, serviceI
   const source = await readFile(join(ctx.root, file.path), "utf8");
   const earlier = serviceId ? await Q.listMutants(ctx.db, serviceId) : [];
   const changed = ctx.changedLines ? (ctx.changedLines.get(file.path) ?? []) : null;
+  const imports = await readDirectImports(ctx, file.path, source, IMPORT_CHARS);
   const ai = await retryInfra(ctx, "bug_planter", () =>
     ctx.ai.run({
       role: "bug_planter",
@@ -37,6 +40,7 @@ export async function inventBugs(ctx: TargetContext, file: FileToPlant, serviceI
         source,
         count: BUGS_ASKED,
         changed,
+        imports,
         earlier: earlier.map((m) => ({ line: m.line, what: m.description ?? `${m.original} to ${m.replacement}` })),
       }),
       cwd: ctx.root,

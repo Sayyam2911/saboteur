@@ -66,7 +66,7 @@ async function plantSpecOf(ctx: TargetContext, service: ServiceRow, m: MutantRow
 }
 
 /** Resolve a service's direct relative imports to files and read them (capped). */
-async function readDirectImports(ctx: TargetContext, servicePath: string, source: string) {
+export async function readDirectImports(ctx: TargetContext, servicePath: string, source: string, maxChars = 20_000) {
   const out: { path: string; content: string }[] = [];
   const dir = posix.dirname(servicePath);
   for (const { specifier } of collectImports(parse(servicePath, source))) {
@@ -75,7 +75,7 @@ async function readDirectImports(ctx: TargetContext, servicePath: string, source
     for (const candidate of [`${base}.ts`, `${base}.tsx`, posix.join(base, "index.ts"), base]) {
       const content = await readIfExists(join(ctx.root, candidate));
       if (content) {
-        out.push({ path: candidate, content: clip(content, 20_000) });
+        out.push({ path: candidate, content: clip(content, maxChars) });
         break;
       }
     }

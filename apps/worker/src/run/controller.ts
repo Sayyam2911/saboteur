@@ -295,6 +295,7 @@ async function runOneTarget(deps: RunDeps, runId: string, plan: TargetPlan, reco
     const { attempt } = await phaseState(deps.journal, runId, `target:${plan.id}`);
     if (attempt > MAX_TARGET_ATTEMPTS) {
       await skipTarget(deps, recorder, plan, "error: the target kept failing; see the run log");
+      await deps.env.release(checkoutKey(runId, plan));
       return;
     }
     const steps: OmegaDurableTaskStepDefinition[] = [

@@ -316,6 +316,7 @@ describe("executeRun", () => {
     expect(target?.status).toBe("skipped");
     expect(target?.skipReason).toContain("error:");
     expect((await events(w, runId)).filter((t) => t === "target.failed")).toHaveLength(3);
+    expect(w.env.releases).toHaveLength(1); // its checkout and container do not outlive the run
     expect((await Q.getRepository(w.deps.db, w.deps.repo.id))?.lastScannedMainSha).toBeNull();
   });
 

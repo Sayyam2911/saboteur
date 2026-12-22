@@ -192,8 +192,12 @@ function Stars() {
   );
 }
 
+/** One row of cards; the rest wait behind a button, so a busy night does not fill the page. */
+const FIRST_PRS = 4;
+
 export function Report({ view, city, nextShift, demo = false, dark = false }: Props) {
   const [mode, setMode] = useState<"before" | "after">("before");
+  const [allPrs, setAllPrs] = useState(false);
   const reduce = useReduceMotion();
   const root = useRef<HTMLDivElement>(null);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
@@ -216,6 +220,7 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
   const towers = useMemo(() => reportCity(city, mode), [city, mode]);
   const pct = after ? view.after : view.before;
   const bugCount = view.bugs.length;
+  const prs = allPrs ? view.prs : view.prs.slice(0, FIRST_PRS);
   const d = (ms: number, r?: string): React.CSSProperties => ({ ["--d" as string]: `${ms}ms`, ...(r ? { ["--r" as string]: r } : {}) });
 
   return (
@@ -418,8 +423,8 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
             <span style={{ color: "var(--muted-day)" }}>checked before you review {view.prs.length === 1 ? "it" : "them"}.</span>
           </h2>
           <div style={{ marginTop: 60, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(270px, 1fr))", gap: 20 }}>
-            {view.prs.map((r, i) => (
-              <a key={r.number} href={r.url} className={`pr rise ${r.dark ? "dark" : ""} ${r.muted ? "muted" : ""}`} style={d(i * 120)}>
+            {prs.map((r, i) => (
+              <a key={r.number} href={r.url} className={`pr rise ${r.dark ? "dark" : ""} ${r.muted ? "muted" : ""}`} style={d((i % FIRST_PRS) * 120)}>
                 <div style={{ fontWeight: 200, fontSize: 64, lineHeight: 1, letterSpacing: "-0.04em" }}>#{r.number}</div>
                 <div style={{ marginTop: 20, display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {r.tags.map((g) => (
@@ -430,13 +435,18 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
                 </div>
                 {r.gate ? <SonarGate gate={r.gate} /> : null}
                 {r.stamp ? (
-                  <div className="stamp pop" aria-hidden="true" style={{ ...d(900 + i * 200, "12deg"), color: r.stamp.tone === "orange" ? "#FF9A55" : "var(--blue-deep)" }}>
+                  <div className="stamp pop" aria-hidden="true" style={{ ...d(900 + (i % FIRST_PRS) * 200, "12deg"), color: r.stamp.tone === "orange" ? "#FF9A55" : "var(--blue-deep)" }}>
                     {r.stamp.text}
                   </div>
                 ) : null}
               </a>
             ))}
           </div>
+          {prs.length < view.prs.length ? (
+            <button type="button" className="btn btn-sm btn-outline-day show-more" onClick={() => setAllPrs(true)}>
+              Show {view.prs.length - prs.length} more pull request{view.prs.length - prs.length === 1 ? "" : "s"}
+            </button>
+          ) : null}
         </section>
       ) : null}
 

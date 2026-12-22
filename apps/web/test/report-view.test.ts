@@ -109,6 +109,12 @@ describe("buildReportView", () => {
     expect(buildReportView(night(), "UTC", { main: "OK" }).mainGate?.state).toBe("passing");
   });
 
+  it("puts pull requests that need a look first, whatever their number", () => {
+    const pr = (number: number, testsAdded: number, realBugs = 0) => ({ number, status: "pushed", testsAdded, realBugs, skipReason: null, url: "" });
+    const v = buildReportView(night({ prs: [pr(1, 0), pr(2, 3), pr(3, 1), pr(4, 2, 1), pr(5, 2)] }), "UTC", { 2: "OK", 3: "ERROR", 4: "OK", 5: "OK" });
+    expect(v.prs.map((p) => p.number)).toEqual([3, 4, 2, 5, 1]);
+  });
+
   it("says so plainly when nothing was scanned", () => {
     const v = buildReportView(night({ headline: { before: null, after: null, testsAddedMain: 0, testsAddedPrs: 0, realBugs: 0, prsStrengthened: 0 } }), "UTC");
     expect(v.heroLine.after).toBe("Nothing was scanned this night.");

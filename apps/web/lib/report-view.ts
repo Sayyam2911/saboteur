@@ -169,6 +169,12 @@ export function nightPhases(r: Report): { phases: Phase[]; resumes: Marker[] } {
   return { phases, resumes };
 }
 
+/** What needs a look first: real bugs and a failing gate, then new tests, then the quiet ones. */
+function prRank(p: PrView): number {
+  if (p.dark || p.gate?.state === "failing") return 0;
+  return p.muted ? 2 : 1;
+}
+
 export function buildReportView(r: Report, timeZone: string, gates: SonarGates = {}): ReportView {
   const before = r.headline.before;
   const after = r.headline.after;
@@ -305,7 +311,7 @@ export function buildReportView(r: Report, timeZone: string, gates: SonarGates =
     services,
     bestGain,
     patterns: r.patterns ?? [],
-    prs,
+    prs: prs.toSorted((a, b) => prRank(a) - prRank(b)),
     phases,
     resumes: resumes.map((m) => ({ at: m.at, label: clock(m.label, timeZone) })),
     clockMarks: r.startedAt && r.endedAt ? [0, 1, 2, 3, 4].map(mark) : [],

@@ -4,8 +4,8 @@ import { useState } from "react";
 import type { ServiceRow } from "@/lib/report-view.ts";
 import { CommandButton } from "./CommandButton.tsx";
 
-// "Every service, a little harder to fool.": one table, one row per file. The bar is a single
-// line read left to right: caught last night, won overnight, still slipping through.
+// "Every service, a little harder to fool.": one line per file. The bar reads left to right:
+// caught last night, won overnight, still slipping through.
 
 interface Props {
   services: ServiceRow[];
@@ -16,11 +16,11 @@ interface Props {
 }
 
 const FIRST_TESTS = 4;
+const FIRST_SERVICES = 8;
 
 /** The same file can be on main and in a pull request on one night. */
 const rowId = (v: ServiceRow) => `${v.target}:${v.path}`;
 const delay = (ms: number): React.CSSProperties => ({ ["--d" as string]: `${ms}ms` });
-const gainText = (gain: number) => (gain > 0 ? `+${gain}` : String(gain));
 
 function Detail({ v, id, demo }: { v: ServiceRow; id: string; demo: boolean }) {
   const [all, setAll] = useState(false);
@@ -64,53 +64,28 @@ function Detail({ v, id, demo }: { v: ServiceRow; id: string; demo: boolean }) {
 }
 
 export function Services({ services, bestGain, after, demo }: Props) {
-  const [open, setOpen] = useState<string | null>(services[0] ? rowId(services[0]) : null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const shown = all ? services : services.slice(0, FIRST_SERVICES);
+  const more = services.length - shown.length;
   return (
     <section className="rv wrap-narrow" data-rv="services" style={{ paddingTop: 140, paddingBottom: 40 }}>
-      <h2 className="svc-title">
-        Every service,
-        <br />
-        <span>a little harder to fool.</span>
-      </h2>
       <div className="svc-intro">
-        <p>How many planted bugs your tests catch, file by file. Click a service to see what changed.</p>
-        {bestGain ? (
-          <div className="hand pop" aria-hidden="true" style={{ ...delay(1800), ["--r" as string]: "-2deg" }}>
-            {bestGain}
-          </div>
-        ) : null}
+        <h2>
+          Every service,
+          <br />a little harder to fool.
+        </h2>
+        <p>The stronger blue in each bar was won overnight. Click a service to see its new tests.</p>
       </div>
 
-      <div className="svc-table">
-        <div className="svc-key">
-          <span>
-            <i className="was" />
-            Caught last night
-          </span>
-          <span>
-            <i className="won" />
-            Won overnight
-          </span>
-          <span>
-            <i className="left" />
-            Still slips through
-          </span>
-        </div>
-        <div className="svc-head" aria-hidden="true">
-          <span>Service</span>
-          <span />
-          <span className="num">Last night</span>
-          <span className="num">This morning</span>
-          <span className="num">Gain</span>
-          <span />
-        </div>
-        {services.map((v, i) => {
+      <div className="svc-list">
+        {shown.map((v, i) => {
           const id = rowId(v);
           const isOpen = open === id;
           const kept = Math.min(v.before, v.after);
           const won = after ? v.after - kept : 0;
           return (
-            <div key={id} className={`svc-row${isOpen ? " open" : ""}`}>
+            <div key={id} className="svc-row">
               <button type="button" className="svc" aria-expanded={isOpen} aria-controls={isOpen ? `svc-${i}` : undefined} onClick={() => setOpen(isOpen ? null : id)}>
                 <span className="name">
                   {v.name}
@@ -120,15 +95,12 @@ export function Services({ services, bestGain, after, demo }: Props) {
                   <span className="was grow" style={{ ...delay(200 + i * 90), width: `${kept}%` }} />
                   <span className="won" style={{ width: `${won}%`, transitionDelay: `${i * 70}ms` }} />
                 </span>
-                <span className="num before">
+                <span className="num">
                   <span className="sr-only">last night </span>
-                  {v.before}%
+                  <span className="before">{v.before}</span> → <span className="sr-only">this morning </span>
+                  <b>{v.after}%</b>
                 </span>
-                <span className="num after">
-                  <span className="sr-only">this morning </span>
-                  {v.after}%
-                </span>
-                <span className={`num gain${v.gain > 0 ? " up" : ""}`}>{v.gain === 0 ? "same" : gainText(v.gain)}</span>
+                <span className="hand gain">{v.gain > 0 ? `+${v.gain}` : ""}</span>
                 <svg className="chev" aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M3.5 6 L8 10.5 L12.5 6" />
                 </svg>
@@ -138,6 +110,16 @@ export function Services({ services, bestGain, after, demo }: Props) {
           );
         })}
       </div>
+      {more > 0 ? (
+        <button type="button" className="btn btn-sm btn-outline-day show-more" onClick={() => setAll(true)}>
+          Show {more} more service{more === 1 ? "" : "s"}
+        </button>
+      ) : null}
+      {bestGain ? (
+        <div className="hand pop svc-best" aria-hidden="true" style={{ ...delay(1800), ["--r" as string]: "2deg" }}>
+          {bestGain}
+        </div>
+      ) : null}
     </section>
   );
 }

@@ -6,7 +6,7 @@ import { runOmegaDurableTaskEpoch } from "@future-agi/omega-core";
 import { createTestDb } from "@saboteur/db/testing";
 import type { Db } from "@saboteur/db";
 import { changedPiece, mutatePatterns } from "../src/engine/pieces.ts";
-import { Git, inRanges, parseChangedLines } from "../src/git/git.ts";
+import { Git, inRanges, parseChangedLines, restoreLockfiles } from "../src/git/git.ts";
 import { LocalExecutor } from "../src/exec/executor.ts";
 import { PostgresDurableTaskJournalStore } from "../src/omega/journal-store.ts";
 
@@ -115,6 +115,31 @@ describe("git helpers", () => {
     expect(mutatePatterns([changedPiece("src/a.ts", changed.get("src/a.ts")!)])).toEqual(["src/a.ts:4-5", "src/a.ts:12-12"]);
     expect(inRanges(5, changed.get("src/a.ts")!)).toBe(true);
     expect(inRanges(6, changed.get("src/a.ts")!)).toBe(false);
+  });
+
+  it("commits without naming any path of the worker's machine, and puts lockfiles back", async () => {
+    const root = await mkdtemp(join(tmpdir(), "saboteur-commit-"));
+    try {
+      const exec = new LocalExecutor();
+      const commands: string[] = [];
+      const git = new Git({ exec: (c, o) => (commands.push(c), exec.exec(c, o)) }, root);
+      await exec.exec("git init -q && git config commit.gpgsign false", { cwd: root });
+      await writeFile(join(root, "package-lock.json"), "{}\n");
+      await writeFile(join(root, "a.txt"), "a");
+      await git.add(["a.txt", "package-lock.json"]);
+      await git.commit("test: one\n\n- body line", { email: "saboteur@example.com" });
+      // In production this command runs in the run container, where only the checkout exists.
+      expect(commands.join("\n")).not.toContain(tmpdir());
+      expect(await git.run("log -1 --format=%B")).toContain("- body line");
+      expect(await git.run("status --porcelain")).toBe("");
+
+      await writeFile(join(root, "package-lock.json"), "{ }\n");
+      await writeFile(join(root, "a.txt"), "b");
+      await restoreLockfiles(git);
+      expect(await git.modifiedTracked()).toEqual(["a.txt"]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("never runs the watched repository's own hooks", async () => {

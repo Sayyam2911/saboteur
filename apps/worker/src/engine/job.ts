@@ -13,6 +13,7 @@ import {
 } from "../ai/prompts.ts";
 import type { BugAnalystResult, TestWriterResult } from "../ai/roles.ts";
 import { shQuote, trimOutput } from "../exec/executor.ts";
+import { restoreLockfiles } from "../git/git.ts";
 import {
   JudgeInfraError,
   buildTestCommand,
@@ -306,6 +307,8 @@ async function runTry(
     throw e;
   }
 
+  // An `npm install` during the session is no reason to throw the test away.
+  await restoreLockfiles(ctx.git);
   const result = ai.output as unknown as TestWriterResult;
   const usage = { modelTokens: ai.tokens ?? null, modelCost: ai.cost === undefined ? null : String(ai.cost) };
   const wbAbs = join(ctx.root, wb);

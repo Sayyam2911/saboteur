@@ -1,4 +1,5 @@
 import * as Q from "@saboteur/db";
+import { restoreLockfiles } from "../git/git.ts";
 import type { SonarClient } from "../sonar/client.ts";
 import type { TargetContext } from "./context.ts";
 import { mergeTarget, type MergeOutcome } from "./merge.ts";
@@ -29,6 +30,8 @@ const FINISHED_TARGET = ["pushed", "done", "skipped", "baseline_failed"];
 async function installDependencies(ctx: TargetContext): Promise<void> {
   const res = await ctx.executor.exec("npm install --no-audit --no-fund", { cwd: ctx.root, timeoutMs: 20 * 60_000 });
   if (res.code !== 0) throw new Error(`npm install failed: ${(res.stderr || res.stdout).slice(-400)}`);
+  // Another npm version may rewrite the lockfile; that is not a change anyone made to the project.
+  await restoreLockfiles(ctx.git);
 }
 
 /**

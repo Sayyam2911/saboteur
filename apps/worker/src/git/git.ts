@@ -1,5 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { shQuote, type Executor, type ExecResult } from "../exec/executor.ts";
 import { COMMIT_AUTHOR_NAME } from "@saboteur/shared";
@@ -72,6 +71,14 @@ export function githubAuthEnv(token: string): Record<string, string> {
  */
 const GIT = "git -c core.hooksPath=/dev/null -c core.fsmonitor=false";
 
+const LOCKFILES = ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml"];
+
+/** Put the project's lockfiles back as they were committed. An install rewrites them as a side effect. */
+export async function restoreLockfiles(git: Git): Promise<void> {
+  const changed = (await git.modifiedTracked()).filter((f) => LOCKFILES.includes(f.split("/").at(-1) ?? ""));
+  await git.restoreTracked(changed);
+}
+
 /** Thin wrapper over the git CLI, run through the same executor as the tests. */
 export class Git {
   private readonly executor: Executor;
@@ -125,16 +132,18 @@ export class Git {
 
   async commit(message: string, author: Identity): Promise<string> {
     const name = author.name ?? COMMIT_AUTHOR_NAME;
-    // The message goes through a file: a multi-line `-m` is cut at the first newline by cmd.exe.
-    const dir = await mkdtemp(join(tmpdir(), "saboteur-commit-"));
-    const file = join(dir, "message.txt");
+    // The message goes through a file: a multi-line `-m` is cut at the first newline by cmd.exe. The
+    // file lies inside the checkout and is named relative to it, because git may run in the run
+    // container, which shares nothing else with the worker.
+    const rel = ".git/SABOTEUR_COMMIT_MSG";
+    const file = join(this.cwd, rel);
     try {
       await writeFile(file, message, "utf8");
       await this.run(
-        `-c user.name=${shQuote(name)} -c user.email=${shQuote(author.email)} commit -q --author=${shQuote(`${name} <${author.email}>`)} -F ${shQuote(file)}`,
+        `-c user.name=${shQuote(name)} -c user.email=${shQuote(author.email)} commit -q --author=${shQuote(`${name} <${author.email}>`)} -F ${shQuote(rel)}`,
       );
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(file, { force: true });
     }
     return this.head();
   }

@@ -17,7 +17,8 @@ Rules:
 - Make the test clearly different from the existing tests and earlier workbench tests. Do not copy one and change a value.
 - Do not mock the module under test or its own pure helpers. Mock only what crosses a boundary: network, database, clock, randomness.
 - Match the project's test style, but do not copy deprecated APIs from older tests.
-- Run the test command on the workbench file yourself to fix simple mistakes before you answer.
+- Every dependency is installed already. Do not install, update or remove packages.
+- Run the test command on the workbench file yourself (that file only, never the whole suite) to fix simple mistakes before you answer.
 - Answer result=TEST with testName set to the exact title of your new test and a short explanation of what it checks and why it catches the bug.
 - If you believe no test can notice this bug (for example the change has no observable effect), answer result=UNCATCHABLE with a reason.
 - If a sensible test fails on the real code because the code itself looks wrong, answer result=POSSIBLE_REAL_BUG with a reason. Do not leave a failing test in the workbench file in that case; keep the test you wrote, Saboteur will keep it as evidence.`,

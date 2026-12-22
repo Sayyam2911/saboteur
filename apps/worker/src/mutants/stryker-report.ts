@@ -66,10 +66,9 @@ const TIER0 = new Set([
   "BlockStatement",
   "BooleanLiteral",
   "ArrowFunction",
-  "ArrayDeclaration",
-  "ObjectLiteral",
 ]);
-const TIER2 = new Set(["ArithmeticOperator", "UpdateOperator", "StringLiteral"]);
+// A junk item in a list or an emptied object often changes nothing a test can see: worked last.
+const TIER2 = new Set(["ArithmeticOperator", "UpdateOperator", "StringLiteral", "ArrayDeclaration", "ObjectLiteral"]);
 
 /** Smaller runs first: logic and removed blocks, then the rest, then arithmetic and strings (ADR-0012). */
 export function mutatorPriority(mutator: string): number {

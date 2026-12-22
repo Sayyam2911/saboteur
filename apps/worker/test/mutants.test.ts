@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "@saboteur/shared";
 import { planJobs, nextReadyJob, type PlanMutant } from "../src/mutants/plan.ts";
 import { PlantError, patchSource, withPlantedMutant } from "../src/mutants/plant.ts";
-import { parseStrykerReport, mapStatus, type StrykerReport } from "../src/mutants/stryker-report.ts";
+import { mutatorPriority, parseStrykerReport, mapStatus, type StrykerReport } from "../src/mutants/stryker-report.ts";
 
 const SOURCE = `export class Refunds {
   refund(paid: number, amount: number) {
@@ -76,6 +76,7 @@ describe("stryker report", () => {
     expect(byId("1").functionName).toBe("Refunds.refund");
     expect(byId("6").functionName).toBe("helper");
     expect(byId("1").priority).toBeLessThan(byId("4").priority);
+    expect(mutatorPriority("ConditionalExpression")).toBeLessThan(mutatorPriority("ArrayDeclaration"));
   });
 
   it("fingerprints are stable and differ per mutant", () => {

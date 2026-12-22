@@ -27,7 +27,7 @@ See [ADR-0012](adr/0012-mutant-selection-and-planting.md).
 8. **Priority inside a service** (most useful first, from Google's findings on which mutants developers act on):
    1. comparisons, boolean logic and conditions (`EqualityOperator`, `LogicalOperator`, `ConditionalExpression`), removed blocks (`BlockStatement`) and return values;
    2. everything else;
-   3. last: arithmetic (`ArithmeticOperator`), increments (`UpdateOperator`) and remaining string literals (`StringLiteral`).
+   3. last: arithmetic (`ArithmeticOperator`), increments (`UpdateOperator`), remaining string literals (`StringLiteral`), and list and object literals (`ArrayDeclaration`, `ObjectLiteral`), whose planted bugs often change nothing a test can see.
 
 The next category starts when the previous one is fully scanned and has no jobs left. If time runs out first, the report covers the pieces that were scanned.
 

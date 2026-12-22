@@ -109,7 +109,7 @@ afterEach(async () => {
 async function setup(ai: AiClient) {
   fx = await makeFixture(ai, { seedJob: false, files: { [PATH]: SOURCE }, servicePath: PATH, workbenchPath: WORKBENCH });
   fx.exec.onStryker = async () => {
-    const out = join(fx!.root, "reports/saboteur/mutation.json");
+    const out = join(fx!.root, "reports/mutation/mutation.json");
     await mkdir(dirname(out), { recursive: true });
     await writeFile(out, JSON.stringify(REPORT));
   };
@@ -197,10 +197,12 @@ describe("scan and rounds", () => {
 });
 
 describe("strykerCommand", () => {
-  it("scans per test and incrementally, with one --mutate per range", () => {
+  it("scans per test and incrementally, with all ranges in one --mutate list", () => {
     const cmd = strykerCommand("vitest", ["src/a.ts:1-5", "src/b.ts"]);
     expect(cmd).toContain("--coverageAnalysis perTest");
     expect(cmd).toContain("--incremental");
-    expect(cmd).toContain('--mutate "src/a.ts:1-5" --mutate "src/b.ts"');
+    expect(cmd).toContain('--mutate "src/a.ts:1-5,src/b.ts"');
+    expect(cmd.match(/--mutate/g)).toHaveLength(1);
+    expect(cmd).not.toContain("jsonReporter");
   });
 });

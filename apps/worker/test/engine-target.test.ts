@@ -77,7 +77,7 @@ afterEach(async () => {
 async function setup(ai: FixtureAi, sonar: SonarClient = new CleanSonar()) {
   const f = (fx = await makeFixture(ai, { seedJob: false, files: { [SERVICE_PATH]: SRC } }));
   f.exec.onStryker = async () => {
-    const out = join(f.root, "reports/saboteur/mutation.json");
+    const out = join(f.root, "reports/mutation/mutation.json");
     await mkdir(dirname(out), { recursive: true });
     await writeFile(out, JSON.stringify(REPORT));
   };

@@ -1,4 +1,4 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { join, posix } from "node:path";
 import * as Q from "@saboteur/db";
 import { byCodeUnit, type Category, type RepoSettings } from "@saboteur/shared";
@@ -29,7 +29,8 @@ export function detectTestRunner(dependencies: ReadonlySet<string>): "vitest" | 
   return null;
 }
 
-export const STRYKER_REPORT = "reports/saboteur/mutation.json";
+/** StrykerJS's own default for the JSON report: it has no command-line option to change it. */
+export const STRYKER_REPORT = "reports/mutation/mutation.json";
 export const STRYKER_INCREMENTAL = ".saboteur/stryker-incremental.json";
 
 /** Keep Saboteur's own files out of git status and out of every commit. */
@@ -42,7 +43,7 @@ export async function excludeSaboteurFiles(root: string): Promise<void> {
   } catch {
     // no exclude file yet
   }
-  const wanted = [".saboteur/", ".stryker-tmp/", "reports/saboteur/", ...WORKBENCH_IGNORES].filter((l) => !current.includes(l));
+  const wanted = [".saboteur/", ".stryker-tmp/", "reports/mutation/", ...WORKBENCH_IGNORES].filter((l) => !current.includes(l));
   if (wanted.length > 0) {
     const { appendFile } = await import("node:fs/promises");
     await appendFile(file, `${current && !current.endsWith("\n") ? "\n" : ""}${wanted.join("\n")}\n`);
@@ -62,9 +63,9 @@ export function strykerCommand(runner: "vitest" | "jest", patterns: readonly str
     "--incremental",
     `--incrementalFile ${STRYKER_INCREMENTAL}`,
     "--reporters json",
-    `--jsonReporter.fileName ${STRYKER_REPORT}`,
     "--concurrency 2",
-    ...patterns.flatMap((p) => ["--mutate", shQuote(p)]),
+    // One comma-separated list: a repeated --mutate would keep only the last file.
+    `--mutate ${shQuote(patterns.join(","))}`,
   ];
   return args.join(" ");
 }
@@ -105,6 +106,8 @@ export async function scanCategory(ctx: TargetContext, category: Category, files
     { cwd: ctx.root, timeoutMs: 15 * 60_000 },
   );
   if (install.code !== 0) throw new Error(`could not install StrykerJS: ${install.stderr.slice(-400)}`);
+  // A report left by an earlier scan must never be read as this one's.
+  await rm(join(ctx.root, STRYKER_REPORT), { force: true });
   const run = await ctx.executor.exec(strykerCommand(runner, patterns), {
     cwd: ctx.root,
     timeoutMs: 6 * 60 * 60_000,

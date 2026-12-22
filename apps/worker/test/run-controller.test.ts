@@ -100,7 +100,7 @@ class SimEnvironment implements RunEnvironment {
     const exec = new SimExecutor(c.root);
     exec.extraFiles = [SPEC];
     exec.onStryker = async () => {
-      const out = join(c.root, "reports/saboteur/mutation.json");
+      const out = join(c.root, "reports/mutation/mutation.json");
       await mkdir(dirname(out), { recursive: true });
       await writeFile(out, JSON.stringify(REPORT));
     };

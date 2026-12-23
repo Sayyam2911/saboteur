@@ -23,6 +23,10 @@ Built for the WeMakeDevs [Night Shift](https://www.wemakedevs.org/hackathons/nig
 - **Possible real bugs**, each with a failing test and an explanation. Saboteur never fixes them for you.
 - **A morning report** that shows your codebase as a city. Orange towers are files where bugs still slip through, and they turn blue as tests catch them.
 
+![The morning report of 23 December: 78% of planted bugs caught, up from 17%](docs/images/report-top.png)
+
+This is the real report of the unattended run. [See more of it](docs/morning-report.md), including what went wrong.
+
 ## What the agents do
 
 Tirion does all the AI work. Each role below is a separate Tirion session with its own instructions, and only the test writer and the merger can write files.
@@ -176,7 +180,7 @@ The live page shows the worker going down and coming back. `run.log` gets a line
 
 **Claude Code:** I got some promotional extra credits for projects inside Claude, which can only be used inside Claude, so I used Claude for some documentation work and for some backend and frontend development on top of Tirion.
 
-**Demo video:** made with Claude Code.
+**Demo video:** made with Claude Code, with a voiceover by Kokoro, an open text-to-speech model.
 
 ## Documentation
 

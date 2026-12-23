@@ -290,6 +290,8 @@ export function buildReportView(r: Report, timeZone: string, gates: SonarGates =
     return { number: p.number, url: p.url, tags, stamp, gate: gateView(gates[p.number], p.testsAdded), dark: p.realBugs > 0, muted: p.status === "skipped" || (p.testsAdded === 0 && p.realBugs === 0) };
   });
 
+  // The few that are about a whole target or the merge come before the one-per-bug ones.
+  const { unmerged } = r.attention;
   const attention: AttentionItem[] = [
     ...r.attention.baselineFailed.map((x) => ({
       kind: `TESTS ALREADY FAILING · ${x.target}`,
@@ -303,6 +305,16 @@ export function buildReportView(r: Report, timeZone: string, gates: SonarGates =
       text: `The finished commit${x.branch ? ` for ${x.branch}` : ""} could not be pushed. It is kept, ready to try again.`,
       action: { label: "Retry push", command: { type: "retry_push" as const, payload: { targetId: x.targetId } } },
     })),
+    ...(unmerged.length > 0
+      ? [
+          {
+            kind: "COULD NOT MERGE",
+            tone: "blue" as const,
+            text: `${unmerged.length} accepted test${unmerged.length === 1 ? "" : "s"} could not go into your test files (${unmerged[0]!.reason}).`,
+            action: { label: "Open as a PR", command: { type: "create_pr_from_unmerged" as const, payload: {} } },
+          },
+        ]
+      : []),
     ...r.attention.parked.map((x) => ({
       kind: `PARKED · ${x.service}${x.target === "main" ? "" : ` · ${x.target}`}`,
       tone: "orange" as const,
@@ -316,15 +328,6 @@ export function buildReportView(r: Report, timeZone: string, gates: SonarGates =
       action: { label: "Mark harmless", command: { type: "mark_bug_fine" as const, payload: { jobId: x.jobId } } },
     })),
   ];
-  if (r.attention.unmerged.length > 0) {
-    const n = r.attention.unmerged.length;
-    attention.push({
-      kind: "COULD NOT MERGE",
-      tone: "blue",
-      text: `${n} accepted test${n === 1 ? "" : "s"} could not go into your test files (${r.attention.unmerged[0]!.reason}).`,
-      action: { label: "Open as a PR", command: { type: "create_pr_from_unmerged", payload: {} } },
-    });
-  }
 
   const { phases, resumes } = nightPhases(r, spans);
   const nightMinutes = r.startedAt && r.endedAt ? (Date.parse(r.endedAt) - Date.parse(r.startedAt)) / 60_000 : (r.durationMinutes ?? 0);

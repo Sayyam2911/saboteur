@@ -200,11 +200,13 @@ function Stars() {
 /** One row of cards; the rest wait behind a button, so a busy night does not fill the page. */
 const FIRST_PRS = 4;
 const FIRST_BUGS = 2;
+const FIRST_ATTENTION = 5;
 
 export function Report({ view, city, nextShift, demo = false, dark = false }: Props) {
   const [mode, setMode] = useState<"before" | "after">("before");
   const [allPrs, setAllPrs] = useState(false);
   const [allBugs, setAllBugs] = useState(false);
+  const [allAttention, setAllAttention] = useState(false);
   const reduce = useReduceMotion();
   const root = useRef<HTMLDivElement>(null);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
@@ -229,6 +231,7 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
   const bugCount = view.bugs.length;
   const firstResume = view.resumes[0];
   const bugs = allBugs ? view.bugs : view.bugs.slice(0, FIRST_BUGS);
+  const attention = allAttention ? view.attention : view.attention.slice(0, FIRST_ATTENTION);
   const prs = allPrs ? view.prs : view.prs.slice(0, FIRST_PRS);
   const d = (ms: number, r?: string): React.CSSProperties => ({ ["--d" as string]: `${ms}ms`, ...(r ? { ["--r" as string]: r } : {}) });
 
@@ -541,11 +544,11 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
           <div>
             <div style={{ position: "relative", display: "inline-block", fontWeight: 200, fontSize: 160, lineHeight: 0.85, letterSpacing: "-0.06em", color: view.attention.length ? "var(--orange-deep)" : "var(--blue-deep)" }}>
               {view.attention.length}
-              <svg aria-hidden="true" viewBox="0 0 200 200" style={{ position: "absolute", left: -54, top: -34, width: 200, height: 200, overflow: "visible" }}>
+              <svg aria-hidden="true" viewBox="0 0 200 200" preserveAspectRatio="none" style={{ position: "absolute", left: -54, top: -34, width: "calc(100% + 108px)", height: 200, overflow: "visible" }}>
                 <path className="draw" pathLength={1} style={{ ...d(300), ["--dur" as string]: "1000ms", stroke: view.attention.length ? "var(--orange-deep)" : "var(--blue-deep)" }} d="M110 18 C 40 10, 8 70, 22 120 C 36 172, 120 188, 160 150 C 196 116, 184 40, 120 22 C 100 16, 80 20, 64 28" fill="none" strokeWidth="3.5" strokeLinecap="round" />
               </svg>
             </div>
-            <Nox mood={view.attention.length ? "needsyou" : "caught"} size={130} style={{ display: "inline-block", verticalAlign: "bottom", marginLeft: 44 }} />
+            <Nox mood={view.attention.length ? "needsyou" : "caught"} size={130} style={{ display: "inline-block", verticalAlign: "bottom", marginLeft: 60 }} />
             <h2 style={{ margin: "24px 0 0", fontWeight: 400, fontSize: 30, letterSpacing: "-0.02em" }}>{view.attention.length === 1 ? "thing wants a human." : "things want a human."}</h2>
             <p style={{ margin: "12px 0 0", fontSize: 17, lineHeight: 1.5, color: "var(--muted-day)" }}>Nothing here is retried behind your back. Each waits for you.</p>
             {view.attention.length ? (
@@ -558,8 +561,8 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
             {view.attention.length === 0 ? (
               <p style={{ margin: 0, fontSize: 20, lineHeight: 1.5, color: "var(--body-day)" }}>Nothing. Every job finished, every test merged.</p>
             ) : (
-              view.attention.map((a, i) => (
-                <div key={i} className="attn-row rise" style={d(i * 100)}>
+              attention.map((a, i) => (
+                <div key={i} className="attn-row rise" style={d((i % FIRST_ATTENTION) * 100)}>
                   <div style={{ minWidth: 0, flex: "1 1 320px" }}>
                     <div className="mono" style={{ fontSize: 13, color: TONE[a.tone] }}>
                       {a.kind}
@@ -570,6 +573,11 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
                 </div>
               ))
             )}
+            {attention.length < view.attention.length ? (
+              <button type="button" className="btn btn-sm btn-outline-day show-more" onClick={() => setAllAttention(true)}>
+                Show {view.attention.length - attention.length} more
+              </button>
+            ) : null}
           </div>
         </div>
       </section>

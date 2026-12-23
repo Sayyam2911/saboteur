@@ -88,8 +88,8 @@ describe("buildReportView", () => {
     const v = buildReportView(night(), "Asia/Kolkata");
     expect(v.attention.map((a) => [a.kind, a.action?.command])).toEqual([
       ["PUSH FAILED · PR #9", { type: "retry_push", payload: { targetId: ID(7) } }],
-      ["PARKED · src/refund.service.ts", { type: "mark_bug_fine", payload: { jobId: ID(5) } }],
       ["COULD NOT MERGE", { type: "create_pr_from_unmerged", payload: {} }],
+      ["PARKED · src/refund.service.ts", { type: "mark_bug_fine", payload: { jobId: ID(5) } }],
     ]);
   });
 

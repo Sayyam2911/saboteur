@@ -141,6 +141,7 @@ const EVENTS: Record<string, readonly [who: string, describe: Describe]> = {
   "recheck.skipped": ["tests", (p) => `An earlier Saboteur test could not be run, so it stays as it is: "${text(p, "test")}"`],
   "recheck.failed": ["tests", (p) => `An earlier Saboteur test now fails: "${text(p, "test")}" (${words(text(p, "verdict"))})`],
   "review.started": ["pr-reviewer", (p) => `Reviewing PR #${text(p, "pr")}`],
+  "review.failed": ["pr-reviewer", (p) => `Could not review PR #${text(p, "pr")} this time; its tests are done`],
   "review.done": ["pr-reviewer", (p) => `Reviewed PR #${text(p, "pr")}: ${count(num(p, "suspicions"), "suspicion")}, ${num(p, "proven")} proven by a test`],
   "merge.try": ["merger", (p) => `Merge try ${text(p, "tryNo")} for ${text(p, "service")} ${p.ok === true ? "passed" : `failed${because(p)}`}`],
   "merge.done": ["merger", (p) => `Merged new tests into ${text(p, "file")}`],

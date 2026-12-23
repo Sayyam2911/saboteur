@@ -2,6 +2,7 @@ import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Q from "@saboteur/db";
+import { AiCheckFailed, AiInfraError, type AiClient } from "../src/ai/client.ts";
 import { FixtureAi, type Fixture as AiFixture } from "../src/ai/fake.ts";
 import { proveSuspicion, recheckEarlierTests, reviewPr } from "../src/engine/pr-review.ts";
 import type { GitHub } from "../src/github/client.ts";
@@ -44,6 +45,33 @@ describe("proveSuspicion", () => {
     expect(tests.map((t) => [t.name, t.state])).toEqual([["proof of the boundary", "proving"]]);
     expect(analysis?.provingTestId).toBe(tests[0]?.id);
     expect(await exists(join(f.root, WORKBENCH))).toBe(false);
+  });
+
+  /** Tirion writes the test, sees it fail, and ends the session as unfinished work. */
+  const endsWith = (error: () => Error, writer = new FixtureAi([WRITER, ANALYST])) => {
+    const calls: string[] = [];
+    const run: AiClient["run"] = async (request) => {
+      calls.push(request.role);
+      const answer = await writer.run(request);
+      if (request.role === "test_writer") throw error();
+      return answer;
+    };
+    return { run, calls };
+  };
+
+  it("judges the written test when Tirion gives up because that test fails", async () => {
+    const ai = endsWith(() => new AiCheckFailed("still failing"));
+    const f = (fx = await makeFixture(ai));
+    f.exec.script = (_c, _s, wb) => (wb.includes("proof of the boundary") ? 1 : 0);
+    expect((await proveSuspicion(f.ctx, suspicion)).proven).toBe(true);
+    expect(ai.calls).toEqual(["test_writer", "bug_analyst"]);
+  });
+
+  it("stops trying to prove a suspicion when the sessions keep failing", async () => {
+    const ai = endsWith(() => new AiInfraError("tirion exited with 1"));
+    const f = (fx = await makeFixture(ai));
+    expect((await proveSuspicion(f.ctx, suspicion)).proven).toBe(false);
+    expect(ai.calls).toEqual(["test_writer", "test_writer"]);
   });
 
   it("does not report a suspicion whose test passes", async () => {

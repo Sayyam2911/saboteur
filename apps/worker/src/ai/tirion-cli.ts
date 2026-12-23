@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AiRole, JsonValue } from "@saboteur/shared";
-import { runProcess } from "../exec/executor.ts";
-import { AiInfraError, AiOutputError, AiTimeout, type AiClient, type AiRequest, type AiResult } from "./client.ts";
+import { runProcess, type ExecResult } from "../exec/executor.ts";
+import { AiCheckFailed, AiInfraError, AiOutputError, AiTimeout, type AiClient, type AiRequest, type AiResult } from "./client.ts";
 import { SCHEMAS, WRITING_ROLES } from "./roles.ts";
 import { validate, withoutLimits } from "./schema.ts";
 import { removeTirionContainer, tirionContainerArgs, tirionContainerName, type TirionContainerOptions } from "./tirion-container.ts";
@@ -70,6 +70,38 @@ export function readUsage(result: Record<string, unknown>): Pick<AiResult, "toke
   };
 }
 
+/** How Tirion says that a command it ran as its own check never passed. */
+const CHECK_STILL_FAILS = /Completion recovery stopped/;
+
+/** A session's structured answer, or the kind of failure it ended in. */
+export function readOutcome(role: AiRole, res: Pick<ExecResult, "code" | "stdout" | "stderr" | "timedOut">, result: Record<string, unknown> | null): JsonValue {
+  const usage = readUsage(result ?? {});
+  const failed = <E extends AiInfraError | AiOutputError>(error: E): E => Object.assign(error, { usage });
+  const classification = result?.exit_classification;
+  if (res.timedOut || res.code === 143 || classification === "cancelled") {
+    throw failed(new AiTimeout("tirion session timed out or was cancelled"));
+  }
+  if (res.code === 75 || classification === "connection_lost") {
+    throw failed(new AiInfraError("tirion lost its connection to the model provider"));
+  }
+  if (classification === "budget_cap") throw failed(new AiInfraError("tirion hit a cost or input cap", false));
+  if (classification === "structured_output_invalid") {
+    throw failed(new AiOutputError("tirion's answer did not match the required schema"));
+  }
+  const output = result?.structured_output as JsonValue | undefined;
+  const answered = output !== undefined && output !== null;
+  const checkFailed = res.code !== 0 && CHECK_STILL_FAILS.test(`${res.stderr}\n${res.stdout}`);
+  if (checkFailed && !answered) throw failed(new AiCheckFailed("tirion's own check of its work still failed"));
+  if (!checkFailed && (res.code !== 0 || !result)) {
+    // Exit code 2 is a refused command line: the same call would fail again every time.
+    throw failed(new AiInfraError(`tirion exited with ${res.code}: ${res.stderr.trim().slice(-500)}`, res.code !== 2));
+  }
+  if (!answered) throw failed(new AiOutputError("tirion returned no structured output"));
+  const problems = validate(SCHEMAS[role], output);
+  if (problems.length > 0) throw failed(new AiOutputError(`invalid ${role} output: ${problems.join("; ")}`));
+  return output;
+}
+
 /**
  * One fresh headless Tirion session per piece of AI work (ADR-0011). Nothing carries over between
  * calls, which is what makes resuming safe.
@@ -110,33 +142,11 @@ export class TirionCli implements AiClient {
       } catch {
         // No result file: the run died before writing one.
       }
-      const classification = typeof result?.exit_classification === "string" ? result.exit_classification : undefined;
-
-      if (res.timedOut || res.code === 143 || classification === "cancelled") {
-        throw new AiTimeout("tirion session timed out or was cancelled");
-      }
-      if (res.code === 75 || classification === "connection_lost") {
-        throw new AiInfraError("tirion lost its connection to the model provider");
-      }
-      if (classification === "budget_cap") throw new AiInfraError("tirion hit a cost or input cap", false);
-      if (classification === "structured_output_invalid") {
-        throw new AiOutputError("tirion's answer did not match the required schema");
-      }
-      if (res.code !== 0 || !result) {
-        // Exit code 2 is a refused command line: the same call would fail again every time.
-        throw new AiInfraError(`tirion exited with ${res.code}: ${res.stderr.trim().slice(-500)}`, res.code !== 2);
-      }
-
-      const output = result.structured_output as JsonValue | undefined;
-      if (output === undefined || output === null) {
-        throw new AiOutputError("tirion returned no structured output");
-      }
-      const problems = validate(SCHEMAS[req.role], output);
-      if (problems.length > 0) throw new AiOutputError(`invalid ${req.role} output: ${problems.join("; ")}`);
+      const output = readOutcome(req.role, res, result);
       return {
         output,
-        sessionId: typeof result.session_id === "string" ? result.session_id : undefined,
-        ...readUsage(result),
+        sessionId: typeof result?.session_id === "string" ? result.session_id : undefined,
+        ...readUsage(result ?? {}),
       };
     } finally {
       // Killing the docker client on a timeout does not stop the container.

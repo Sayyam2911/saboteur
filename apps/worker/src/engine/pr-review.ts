@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import * as Q from "@saboteur/db";
 import type { GitHub, PullInfo } from "../github/client.ts";
-import { AiOutputError } from "../ai/client.ts";
+import { AiCheckFailed, AiOutputError } from "../ai/client.ts";
 import { INSTRUCTIONS, buildBugAnalystPack, buildProvingPack, buildReviewerPack } from "../ai/prompts.ts";
 import type { BugAnalystResult, PrReviewerResult, TestWriterResult } from "../ai/roles.ts";
 import { shQuote, trimOutput } from "../exec/executor.ts";
@@ -143,6 +143,10 @@ export interface Suspicion {
   line: number;
 }
 
+/** Retries for a review's sessions. Main waits for the reviews, so none of them may go on for long. */
+const REVIEW_RETRIES = 5;
+const PROOF_RETRIES = 1;
+
 type ProveOutcome = { proven: true; analysisId: string } | { proven: false; why: string };
 
 /**
@@ -164,7 +168,6 @@ export async function proveSuspicion(ctx: TargetContext, s: Suspicion): Promise<
     }
   };
   try {
-    let result: TestWriterResult;
     try {
       const ai = await retryInfra(ctx, "pr_proof", () =>
         ctx.ai.run({
@@ -175,13 +178,17 @@ export async function proveSuspicion(ctx: TargetContext, s: Suspicion): Promise<
           writablePaths: [wb],
           timeoutSec: ctx.aiTimeoutSec,
         }),
+        PROOF_RETRIES,
       );
-      result = ai.output as unknown as TestWriterResult;
+      const { result } = ai.output as unknown as TestWriterResult;
+      if (result === "UNCATCHABLE") return { proven: false, why: "the writer could not show it with a test" };
     } catch (e) {
-      if (e instanceof AiOutputError) return { proven: false, why: "bad output" };
-      throw e;
+      // A proof is a test that fails, which Tirion takes for unfinished work. The test is judged below.
+      if (!(e instanceof AiCheckFailed)) {
+        if (e instanceof AiOutputError) return { proven: false, why: "bad output" };
+        throw e;
+      }
     }
-    if (result.result !== "TEST") return { proven: false, why: "the writer could not show it with a test" };
 
     const code = await readIfExists(wbAbs);
     const tests = testsOf(wb, code);
@@ -212,6 +219,7 @@ export async function proveSuspicion(ctx: TargetContext, s: Suspicion): Promise<
         writablePaths: [],
         timeoutSec: ctx.aiTimeoutSec,
       }),
+      REVIEW_RETRIES,
     );
     const a = analyst.output as unknown as BugAnalystResult;
     if (a.verdict === "bad_test") return { proven: false, why: "the analyst found the test wrong" };
@@ -259,7 +267,7 @@ export async function reviewPr(ctx: TargetContext, gh: GitHub, pr: Pick<PullInfo
   await ctx.recorder.event("review.started", { pr: pr.number });
   const diff = await gh.getPullDiff(pr.number);
   const missed = await missedBugsOf(ctx);
-  const res = await retryInfra(ctx, "pr_reviewer", () =>
+  const review = retryInfra(ctx, "pr_reviewer", () =>
     ctx.ai.run({
       role: "pr_reviewer",
       instructions: INSTRUCTIONS.pr_reviewer,
@@ -268,13 +276,25 @@ export async function reviewPr(ctx: TargetContext, gh: GitHub, pr: Pick<PullInfo
       writablePaths: [],
       timeoutSec: ctx.aiTimeoutSec,
     }),
+    REVIEW_RETRIES,
   );
+  const res = await review.catch((e: unknown) => {
+    if (e instanceof AiOutputError) return null; // the PR's tests are done; it only goes without a review
+    throw e;
+  });
+  if (!res) {
+    await ctx.recorder.event("review.failed", { pr: pr.number });
+    return { suspicions: 0, proven: 0, quiet: [] };
+  }
   const suspicions = (res.output as unknown as PrReviewerResult).suspicions;
   const quiet: string[] = [];
   let proven = 0;
   for (const s of suspicions) {
     if (ctx.shouldStop()) break;
-    const outcome = await proveSuspicion(ctx, s);
+    const outcome = await proveSuspicion(ctx, s).catch((e: unknown): ProveOutcome => {
+      if (e instanceof AiOutputError) return { proven: false, why: "no usable answer" };
+      throw e;
+    });
     if (outcome.proven) proven++;
     else quiet.push(`${s.title}: ${outcome.why}`); // unproven suspicions are never reported (ADR-0009)
   }

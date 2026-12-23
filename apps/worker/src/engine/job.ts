@@ -36,8 +36,11 @@ export type FileOutcome = "done" | "interrupted";
 const clip = (text: string, max: number): string =>
   text.length <= max ? text : `${text.slice(0, max)}\n…[${text.length - max} characters cut]`;
 
-/** Retry an outside failure (model, network) with backoff. It never counts as a try. */
-export async function retryInfra<T>(ctx: TargetContext, what: string, fn: () => Promise<T>): Promise<T> {
+/**
+ * Retry an outside failure (model, network) with backoff. It never counts as a try. Work the night
+ * can do without gives a limit, so it cannot hold up the rest.
+ */
+export async function retryInfra<T>(ctx: TargetContext, what: string, fn: () => Promise<T>, maxRetries = Infinity): Promise<T> {
   let timeouts = 0;
   for (let n = 0; ; n++) {
     try {
@@ -47,6 +50,7 @@ export async function retryInfra<T>(ctx: TargetContext, what: string, fn: () => 
       if (e instanceof AiTimeout && ++timeouts > 1) throw new AiOutputError(`${what} timed out twice`);
       if (!(e instanceof AiInfraError) || !e.retryable) throw e;
       if (ctx.shouldStop()) throw new StopRequested();
+      if (n >= maxRetries) throw new AiOutputError(`${what} failed ${n + 1} times: ${e.message}`);
       const waitMs = Math.min(5_000 * 2 ** n, 300_000);
       await ctx.recorder.event("infra.retry", { what, error: e.message, waitMs });
       await ctx.sleep(waitMs);

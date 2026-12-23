@@ -8,7 +8,7 @@ import {
 } from "@future-agi/omega-core";
 import * as Q from "@saboteur/db";
 import { TERMINAL_JOB_STATUSES, resolveSettings, type JsonValue, type RunStatus } from "@saboteur/shared";
-import type { AiClient } from "../ai/client.ts";
+import type { AiClient, AiUsage } from "../ai/client.ts";
 import type { BugPlanter, TargetContext } from "../engine/context.ts";
 import { reviewPr, recheckEarlierTests, type Rechecked } from "../engine/pr-review.ts";
 import { Recorder } from "../engine/recorder.ts";
@@ -260,7 +260,9 @@ function recordedAi(ai: AiClient, recorder: Recorder, spending: Spending): AiCli
         await recorder.event("ai.session", { role: request.role, seconds: seconds(), tokens: res.tokens ?? null, cost: res.cost ?? null });
         return res;
       } catch (e) {
-        await recorder.event("ai.session", { role: request.role, seconds: seconds(), error: (e as Error).message.slice(0, 200) });
+        const used = (e as { usage?: AiUsage }).usage; // a failed session costs money too
+        spending.add(used?.cost);
+        await recorder.event("ai.session", { role: request.role, seconds: seconds(), tokens: used?.tokens ?? null, cost: used?.cost ?? null, error: (e as Error).message.slice(0, 200) });
         throw e;
       } finally {
         recorder.sessions.delete(session);

@@ -26,12 +26,16 @@ export interface AiResult<T = JsonValue> {
   files?: Record<string, string>;
 }
 
+/** What a session used, also when it failed. */
+export type AiUsage = Pick<AiResult, "tokens" | "cost">;
+
 /**
  * The model, network or Tirion itself failed. This never counts as a try (docs/03-engine.md 3.4);
  * the caller waits and retries with backoff.
  */
 export class AiInfraError extends Error {
   readonly retryable: boolean;
+  usage?: AiUsage;
   constructor(message: string, retryable = true) {
     super(message);
     this.retryable = retryable;
@@ -42,7 +46,15 @@ export class AiInfraError extends Error {
 export class AiTimeout extends AiInfraError {}
 
 /** The session ended normally but gave nothing usable (output did not match its schema). Counts as a failed try. */
-export class AiOutputError extends Error {}
+export class AiOutputError extends Error {
+  usage?: AiUsage;
+}
+
+/**
+ * Tirion ended the session because a command it ran as its own check still failed. That is about
+ * the work, not the provider: the same call would end the same way. What it wrote is still there.
+ */
+export class AiCheckFailed extends AiOutputError {}
 
 export interface AiClient {
   run(request: AiRequest): Promise<AiResult>;

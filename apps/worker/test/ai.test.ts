@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JsonValue } from "@saboteur/shared";
 import { CachingAi, requestHash, type ResponseStore } from "../src/ai/cache.ts";
-import type { AiClient, AiRequest } from "../src/ai/client.ts";
+import { AiCheckFailed, AiInfraError, type AiClient, type AiRequest } from "../src/ai/client.ts";
 import { FixtureAi } from "../src/ai/fake.ts";
 import { INSTRUCTIONS, angleForTry, buildFileWriterPack } from "../src/ai/prompts.ts";
 import { SCHEMAS } from "../src/ai/roles.ts";
 import { validate, withoutLimits, type Schema } from "../src/ai/schema.ts";
-import { buildTirionArgs, readUsage } from "../src/ai/tirion-cli.ts";
+import { buildTirionArgs, readOutcome, readUsage } from "../src/ai/tirion-cli.ts";
 import { tirionContainerArgs } from "../src/ai/tirion-container.ts";
 
 const req = (over: Partial<AiRequest> = {}): AiRequest => ({
@@ -107,6 +107,31 @@ describe("tirion container", () => {
     expect(args.join(" ")).not.toMatch(/docker\.sock|--env-file|--privileged/);
     expect(args).toEqual(expect.arrayContaining(["--rm", "-i", "--cap-drop", "ALL"]));
     expect(args.slice(-4)).toEqual(["saboteur-worker", "tirion", "--cd", "/w/run1"]);
+  });
+});
+
+describe("tirion outcome", () => {
+  const exit = (code: number, stderr = "") => ({ code, stdout: "", stderr, timedOut: false });
+  const answer = { result: "UNCATCHABLE", explanation: "e" } satisfies Record<string, JsonValue>;
+  const gaveUp = exit(1, "Completion recovery stopped: the check still fails");
+  const errorOf = (fn: () => unknown) => {
+    try {
+      fn();
+    } catch (e) {
+      return e;
+    }
+    return null;
+  };
+
+  it("does not take a failing check of the work for a broken connection", () => {
+    const error = errorOf(() => readOutcome("test_writer", gaveUp, { usage: { session: { estimated_usd_micros: 500_000 } } }));
+    expect(error).toBeInstanceOf(AiCheckFailed);
+    expect(error).toMatchObject({ usage: { cost: 0.5 } });
+    expect(errorOf(() => readOutcome("test_writer", exit(1, "boom"), null))).toBeInstanceOf(AiInfraError);
+  });
+
+  it("uses the answer when there is one, although the check failed", () => {
+    expect(readOutcome("test_writer", gaveUp, { structured_output: answer })).toEqual(answer);
   });
 });
 

@@ -85,6 +85,7 @@ const session = (p: Payload): string => {
 const EVENTS: Record<string, readonly [who: string, describe: Describe]> = {
   "run.started": ["system", (p, _n, clock) => `Run started (${text(p, "trigger")}), time limit ${clock(text(p, "deadline"))}`],
   "run.planned": ["system", planned],
+  "pulls.unchanged": ["system", (p) => `Left out, no new commits since the last run: PR #${list(p, "prs").join(", #")}`],
   "run.progress": ["system", progress],
   "run.error": ["system", (p) => `The run hit an error (attempt ${text(p, "attempt")})${because(p, "error")}`],
   "run.finished": ["system", finished],

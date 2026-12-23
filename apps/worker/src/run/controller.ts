@@ -122,7 +122,7 @@ const resultOf = <T>(receipt: { steps: readonly { stepId: string; result?: JsonV
 
 // ---- planning the night ----------------------------------------------------------------------
 
-async function planTargets(deps: RunDeps, runId: string): Promise<TargetPlan[]> {
+async function planTargets(deps: RunDeps, runId: string, recorder: Recorder): Promise<TargetPlan[]> {
   const { db, gh, repo } = deps;
   const settings = resolveSettings(repo.settings);
   const existing = await Q.listTargets(db, runId);
@@ -150,12 +150,16 @@ async function planTargets(deps: RunDeps, runId: string): Promise<TargetPlan[]> 
   };
 
   const self = `${repo.owner}/${repo.name}`.toLowerCase();
+  const unchanged: number[] = [];
   for (const pr of await gh.listOpenPulls()) {
     if (pr.headRef.startsWith("saboteur/")) continue; // Saboteur's own tests
     const fork = pr.headRepo.toLowerCase() !== self;
     const previous = await Q.getPrComment(db, repo.id, pr.number);
     // A PR with no new commits since Saboteur's last run is skipped (docs/04 4.1).
-    if (!fork && previous?.lastRunHeadSha === pr.headSha) continue;
+    if (!fork && previous?.lastRunHeadSha === pr.headSha) {
+      unchanged.push(pr.number);
+      continue;
+    }
     const row =
       find("pr", pr.number) ??
       (await Q.createTarget(db, { runId, kind: "pr", prNumber: pr.number, baseSha: pr.baseSha, headSha: pr.headSha, branch: pr.headRef }));
@@ -173,6 +177,7 @@ async function planTargets(deps: RunDeps, runId: string): Promise<TargetPlan[]> 
       fork,
     });
   }
+  if (unchanged.length > 0) await recorder.event("pulls.unchanged", { prs: unchanged });
   // Pull requests first: they are small, and someone is waiting to merge them.
   return [...plans, main];
 }
@@ -538,7 +543,7 @@ async function workNight(deps: RunDeps, runId: string, recorder: Recorder, spend
   const night: Night = { recorder, spending, slots, shouldStop };
 
   const prepare = await runPhase(deps, runId, "prepare", [
-    { stepId: "plan", stepKind: "activity", input: { runId }, handler: async () => ({ result: json(await planTargets(deps, runId)) }) },
+    { stepId: "plan", stepKind: "activity", input: { runId }, handler: async () => ({ result: json(await planTargets(deps, runId, recorder)) }) },
   ]);
   if (prepare.receipt.status !== "succeeded") {
     const error = prepare.receipt.steps.find((s) => s.status === "failed")?.error ?? "unknown";

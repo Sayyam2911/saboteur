@@ -292,6 +292,7 @@ describe("executeRun", () => {
     await executeRun(w.deps, second);
     expect((await Q.listTargets(w.deps.db, second)).map((t) => t.kind)).toEqual(["main"]);
     expect(w.gh.comments.size).toBe(1);
+    expect((await Q.listEvents(w.deps.db, second)).find((e) => e.type === "pulls.unchanged")?.payload).toEqual({ prs: [pr.number] });
   });
 
   it("starts main while a pull request is still being reviewed", async () => {

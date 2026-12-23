@@ -200,6 +200,9 @@ export class Worker {
         this.failures.set(run.id, n);
         this.log("run error", { runId: run.id, attempt: n, error: e.message });
         try {
+          // A run that already closed itself has said why, and is not tried again.
+          const open = await Q.findUnfinishedRun(this.o.db, repo.id);
+          if (open?.id !== run.id) return;
           await recorder.event("run.error", { attempt: n, error: e.message });
           if (n >= (this.o.maxRunFailures ?? 3)) {
             await Q.updateRun(this.o.db, run.id, { status: "failed", endedAt: this.o.now() });

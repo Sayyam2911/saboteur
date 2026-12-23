@@ -98,7 +98,7 @@ async function setup(ai: FixtureAi, sonar: SonarClient = new CleanSonar()) {
     publish: {
       gh,
       remoteUrl: remote,
-      gitEnv: {},
+      gitEnv: async () => ({}),
       authorEmail: "1+s@users.noreply.github.com",
       kind: "main",
       startSha,

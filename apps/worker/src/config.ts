@@ -7,6 +7,9 @@ export interface WorkerConfig {
   encryptionKey: string;
   /** Overrides the stored token (development). */
   githubToken: string | null;
+  /** The OAuth App, to renew a sign-in that ends after eight hours. */
+  githubClientId: string | null;
+  githubClientSecret: string | null;
   githubApiUrl: string | null;
   /** Overrides the noreply address derived from the signed-in user. */
   authorEmail: string | null;
@@ -101,6 +104,8 @@ export function loadConfig(env: Env = process.env, cwd = process.cwd()): WorkerC
     databaseUrl,
     encryptionKey,
     githubToken,
+    githubClientId: opt(env, "AUTH_GITHUB_ID"),
+    githubClientSecret: opt(env, "AUTH_GITHUB_SECRET"),
     githubApiUrl: httpUrl(env, "GITHUB_API_URL"),
     authorEmail: opt(env, "GITHUB_NOREPLY_EMAIL"),
     workerId: env.WORKER_ID || `worker-${hostname()}-${process.pid}`,

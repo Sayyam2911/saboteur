@@ -2,7 +2,7 @@ import * as Q from "@saboteur/db";
 import { COMMIT_AUTHOR_NAME } from "@saboteur/shared";
 import { shQuote } from "../exec/executor.ts";
 import type { GitHub } from "../github/client.ts";
-import type { Git } from "../git/git.ts";
+import type { Git, GitAuth } from "../git/git.ts";
 import { describeBug } from "../mutants/realistic.ts";
 import type { TargetContext } from "./context.ts";
 
@@ -13,7 +13,7 @@ export interface PublishInput {
   /** Where to push: `https://github.com/owner/name.git`, or a path in tests. Never contains a token. */
   remoteUrl: string;
   /** Auth environment for git (see `githubAuthEnv`). */
-  gitEnv: Record<string, string>;
+  gitEnv: GitAuth;
   /**
    * Git on the worker's own machine, used for fetch and push so the token never enters a run
    * container (N3). Defaults to the target's git, which is right when there is no container.
@@ -98,7 +98,7 @@ async function withRetries<T>(ctx: Pick<TargetContext, "recorder" | "sleep">, wh
 async function freeBranch(git: Git, input: PublishInput, wanted: string, headSha: string): Promise<string> {
   for (let n = 1; ; n++) {
     const branch = n === 1 ? wanted : `${wanted}-${n}`;
-    const out = await git.run(`ls-remote ${shQuote(input.remoteUrl)} ${shQuote(`refs/heads/${branch}`)}`, undefined, input.gitEnv);
+    const out = await git.run(`ls-remote ${shQuote(input.remoteUrl)} ${shQuote(`refs/heads/${branch}`)}`, undefined, await input.gitEnv());
     const sha = out.split(/\s/)[0];
     if (!sha || sha === headSha) return branch;
   }
@@ -146,7 +146,7 @@ export async function publishTarget(ctx: TargetContext, input: PublishInput): Pr
 
   if (input.kind === "pr") {
     // Pull before pushing: the author may have pushed since we checked out (ADR-0009).
-    await withRetries(ctx, "fetch", () => (input.hostGit ?? git).run(`fetch -q ${shQuote(input.remoteUrl)} ${shQuote(branch)}`, undefined, input.gitEnv));
+    await withRetries(ctx, "fetch", async () => (input.hostGit ?? git).run(`fetch -q ${shQuote(input.remoteUrl)} ${shQuote(branch)}`, undefined, await input.gitEnv()));
     const remoteHead = (await git.run("rev-parse FETCH_HEAD")).trim();
     if (remoteHead !== input.startSha && remoteHead !== headSha) {
       const rebase = await git.tryRun("rebase FETCH_HEAD");
@@ -161,8 +161,8 @@ export async function publishTarget(ctx: TargetContext, input: PublishInput): Pr
   }
 
   try {
-    await withRetries(ctx, "push", () =>
-      (input.hostGit ?? git).run(`push ${shQuote(input.remoteUrl)} ${shQuote(`HEAD:refs/heads/${branch}`)}`, undefined, input.gitEnv),
+    await withRetries(ctx, "push", async () =>
+      (input.hostGit ?? git).run(`push ${shQuote(input.remoteUrl)} ${shQuote(`HEAD:refs/heads/${branch}`)}`, undefined, await input.gitEnv()),
     );
   } catch (e) {
     // Keep the finished commit in the database so "Retry push" can send it later (docs/06 6.5).

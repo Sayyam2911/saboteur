@@ -7,6 +7,7 @@ See [ADR-0002](adr/0002-github-oauth-sign-in.md).
 - Plain GitHub OAuth through Auth.js. Saboteur acts as the signed-in user.
 - Scope: `public_repo`, which covers reading public repositories and pushing, opening PRs and commenting on them. `read:user` for the profile.
 - The token is stored encrypted in `users.access_token`. Only the worker decrypts it, outside the run containers.
+- A token of a new OAuth App ends after eight hours. The refresh token is stored with it, and the worker renews the pair shortly before it ends, or when GitHub answers 401.
 
 ## Reading
 

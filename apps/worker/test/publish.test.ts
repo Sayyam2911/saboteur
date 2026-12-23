@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import * as Q from "@saboteur/db";
 import { FixtureAi } from "../src/ai/fake.ts";
 import { buildCommitMessage, publishTarget, upsertSummaryComment, type PublishInput } from "../src/engine/publish.ts";
+import { fixedToken } from "../src/github/sign-in.ts";
 import { GitHubRest, type GitHub, type PullInfo } from "../src/github/client.ts";
 import { GOOD_TEST, makeFixture, type Fixture } from "./helpers.ts";
 
@@ -71,7 +72,7 @@ async function setup() {
   const input = (over: Partial<PublishInput> = {}): PublishInput => ({
     gh: new FakeGitHub(),
     remoteUrl: remote,
-    gitEnv: {},
+    gitEnv: async () => ({}),
     authorEmail: "123+sayyam@users.noreply.github.com",
     kind: "main",
     startSha,
@@ -203,14 +204,14 @@ describe("GitHubRest", () => {
       if (calls === 1) return new Response("", { status: 429, headers: { "retry-after": "7" } });
       return new Response(JSON.stringify([]), { status: 200 });
     }) as typeof fetch;
-    const gh = new GitHubRest({ owner: "o", repo: "r", token: "t", fetchFn, sleep: async (ms) => void waits.push(ms) });
+    const gh = new GitHubRest({ owner: "o", repo: "r", signIn: fixedToken("t"), fetchFn, sleep: async (ms) => void waits.push(ms) });
     expect(await gh.listOpenPulls()).toEqual([]);
     expect(waits).toEqual([7000]);
   });
 
   it("does not retry a plain 404", async () => {
     const fetchFn = (async () => new Response("nope", { status: 404 })) as typeof fetch;
-    const gh = new GitHubRest({ owner: "o", repo: "r", token: "t", fetchFn, sleep: async () => {} });
+    const gh = new GitHubRest({ owner: "o", repo: "r", signIn: fixedToken("t"), fetchFn, sleep: async () => {} });
     await expect(gh.findOpenPull("x")).rejects.toThrow("404");
   });
 });

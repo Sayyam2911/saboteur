@@ -1,7 +1,7 @@
 import NextAuth from "next-auth";
 import GitHub from "next-auth/providers/github";
 import * as Q from "@saboteur/db";
-import { encryptToken } from "@saboteur/shared/crypto";
+import { encryptSignIn } from "@saboteur/shared/crypto";
 import { db } from "./lib/db.ts";
 import { isAllowedLogin, requireEnv } from "./lib/env.ts";
 
@@ -29,7 +29,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       await Q.upsertUser(db(), {
         githubId: Number(profile?.id ?? account.providerAccountId),
         login,
-        accessToken: encryptToken(account.access_token, requireEnv("ENCRYPTION_KEY")),
+        accessToken: encryptSignIn(
+          { accessToken: account.access_token, refreshToken: account.refresh_token, expiresAt: account.expires_at },
+          requireEnv("ENCRYPTION_KEY"),
+        ),
       });
       return true;
     },

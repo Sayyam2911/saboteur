@@ -8,6 +8,7 @@ import { testsOf } from "../judge/static.ts";
 import { resolveTestCommand } from "../engine/scan.ts";
 import type { RunEnvironment } from "../env/environment.ts";
 import { shQuote } from "../exec/executor.ts";
+import type { GitAuth } from "../git/git.ts";
 import type { GitHub } from "../github/client.ts";
 import { buildReport, renderMainPrBody } from "../report/report.ts";
 import { localDate } from "./time.ts";
@@ -20,7 +21,7 @@ export interface CommandDeps {
   env: RunEnvironment;
   repo: Repo;
   repoUrl: string;
-  gitEnv: Record<string, string>;
+  gitEnv: GitAuth;
   authorEmail: string;
   now(): Date;
   reportBaseUrl: string | null;
@@ -125,7 +126,7 @@ async function commitAndPush(
   message: string,
 ): Promise<string> {
   const sha = await co.hostGit.commit(message, { name: COMMIT_AUTHOR_NAME, email: deps.authorEmail });
-  await co.hostGit.run(`push ${shQuote(deps.repoUrl)} ${shQuote(`HEAD:refs/heads/${branch}`)}`, undefined, deps.gitEnv);
+  await co.hostGit.run(`push ${shQuote(deps.repoUrl)} ${shQuote(`HEAD:refs/heads/${branch}`)}`, undefined, await deps.gitEnv());
   return sha;
 }
 
@@ -221,7 +222,7 @@ async function retryPush(deps: CommandDeps, targetId: string): Promise<CommandOu
     const patchFile = join(dir, "push.patch");
     await writeFile(patchFile, target.pendingPatch, "utf8");
     await co.hostGit.run(`-c user.name=${shQuote(COMMIT_AUTHOR_NAME)} -c user.email=${shQuote(deps.authorEmail)} am --3way ${shQuote(patchFile)}`);
-    await co.hostGit.run(`push ${shQuote(deps.repoUrl)} ${shQuote(`HEAD:refs/heads/${target.branch}`)}`, undefined, deps.gitEnv);
+    await co.hostGit.run(`push ${shQuote(deps.repoUrl)} ${shQuote(`HEAD:refs/heads/${target.branch}`)}`, undefined, await deps.gitEnv());
     sha = await co.hostGit.head();
   } finally {
     await rm(dir, { recursive: true, force: true });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GitHubRest, retryDelayMs } from "../src/github/client.ts";
+import { fixedToken } from "../src/github/sign-in.ts";
 
 const h = (o: Record<string, string>) => new Headers(o);
 
@@ -31,7 +32,7 @@ describe("GitHubRest", () => {
       }
       return new Response(JSON.stringify({ sha: "abc" }), { status: 200 });
     }) as typeof fetch;
-    const gh = new GitHubRest({ owner: "o", repo: "r", token: "t", fetchFn, sleep: async () => {}, timeoutMs: 50 });
+    const gh = new GitHubRest({ owner: "o", repo: "r", signIn: fixedToken("t"), fetchFn, sleep: async () => {}, timeoutMs: 50 });
     expect(await gh.getBranchSha("main")).toBe("abc");
     expect(calls).toBe(2);
   });

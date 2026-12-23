@@ -1,3 +1,5 @@
+import type { TokenSource } from "./sign-in.ts";
+
 export interface PullInfo {
   number: number;
   title: string;
@@ -34,7 +36,7 @@ export class GitHubError extends Error {
 export interface GitHubRestOptions {
   owner: string;
   repo: string;
-  token: string;
+  signIn: TokenSource;
   baseUrl?: string;
   fetchFn?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
@@ -69,13 +71,15 @@ export class GitHubRest implements GitHub {
     const f = this.o.fetchFn ?? fetch;
     const sleep = this.o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
     const max = this.o.maxRetries ?? 6;
+    let token = await this.o.signIn.token();
+    let renewed = false;
     for (let attempt = 0; ; attempt++) {
       let res: Response | null = null;
       try {
         res = await f(`${this.o.baseUrl ?? "https://api.github.com"}${path}`, {
           method,
           headers: {
-            Authorization: `Bearer ${this.o.token}`,
+            Authorization: `Bearer ${token}`,
             Accept: accept,
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "saboteur",
@@ -91,6 +95,15 @@ export class GitHubRest implements GitHub {
       if (res) {
         const limited = res.status === 429 || (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0") || (res.status === 403 && res.headers.has("retry-after"));
         if (res.ok) return res;
+        if (res.status === 401 && !renewed) {
+          renewed = true;
+          const next = await this.o.signIn.token(token);
+          if (next !== token) {
+            token = next;
+            continue;
+          }
+          throw new GitHubError("GitHub no longer accepts the saved sign-in (401): sign in to Saboteur again", 401);
+        }
         if (!(limited || res.status >= 500) || attempt >= max) {
           throw new GitHubError(`GitHub ${method} ${path} answered ${res.status}: ${(await res.text()).slice(0, 300)}`, res.status);
         }

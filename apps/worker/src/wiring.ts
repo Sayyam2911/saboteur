@@ -6,11 +6,11 @@ import type { AiClient } from "./ai/client.ts";
 import { FixtureAi } from "./ai/fake.ts";
 import { TirionCli } from "./ai/tirion-cli.ts";
 import type { WorkerConfig } from "./config.ts";
-import { decryptToken } from "@saboteur/shared/crypto";
 import { DockerEnvironment, LocalEnvironment, type RunEnvironment } from "./env/environment.ts";
 import { LocalExecutor } from "./exec/executor.ts";
 import { githubAuthEnv } from "./git/git.ts";
 import { GitHubRest } from "./github/client.ts";
+import { StoredSignIn, fixedToken } from "./github/sign-in.ts";
 import { PostgresDurableTaskJournalStore } from "./omega/journal-store.ts";
 import type { RunDeps, RunSignals } from "./run/controller.ts";
 import { NoSonar, SonarCloudClient, type SonarClient } from "./sonar/client.ts";
@@ -81,17 +81,19 @@ export function buildSonar(config: WorkerConfig, repo: Repo): SonarClient {
 export async function buildRunDeps(db: Q.Db, config: WorkerConfig, repo: Repo, signals: RunSignals, ai?: AiClient): Promise<RunDeps> {
   const user = await Q.getUser(db, repo.userId);
   if (!user) throw new Error(`the user of repository ${repo.owner}/${repo.name} no longer exists`);
-  const token = config.githubToken ?? decryptToken(user.accessToken, config.encryptionKey);
+  const signIn = config.githubToken
+    ? fixedToken(config.githubToken)
+    : new StoredSignIn({ db, userId: user.id, encryptionKey: config.encryptionKey, clientId: config.githubClientId, clientSecret: config.githubClientSecret });
   return {
     db,
     ai: ai ?? (await buildAi(db, config)),
     sonar: buildSonar(config, repo),
-    gh: new GitHubRest({ owner: repo.owner, repo: repo.name, token, baseUrl: config.githubApiUrl ?? undefined }),
+    gh: new GitHubRest({ owner: repo.owner, repo: repo.name, signIn, baseUrl: config.githubApiUrl ?? undefined }),
     env: buildEnvironment(config),
     journal: new PostgresDurableTaskJournalStore(db),
     repo,
     repoUrl: `https://github.com/${repo.owner}/${repo.name}.git`,
-    gitEnv: githubAuthEnv(token),
+    gitEnv: async () => githubAuthEnv(await signIn.token()),
     authorEmail: config.authorEmail ?? `${user.githubId}+${user.login}@users.noreply.github.com`,
     now: () => new Date(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),

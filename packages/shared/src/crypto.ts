@@ -29,3 +29,24 @@ export function decryptToken(stored: string, appKey: string): string {
     throw new Error("could not decrypt the stored token (wrong key or damaged data)");
   }
 }
+
+/**
+ * What GitHub gives at sign-in. Since August 2026 a new OAuth App's tokens end after eight hours
+ * and come with a refresh token, unless the app opted out of that.
+ */
+export interface GitHubSignIn {
+  accessToken: string;
+  refreshToken?: string;
+  /** Seconds since 1970. */
+  expiresAt?: number;
+}
+
+export function encryptSignIn(signIn: GitHubSignIn, appKey: string): string {
+  return encryptToken(JSON.stringify(signIn), appKey);
+}
+
+/** Also reads a token that was stored by itself, as every sign-in was at first. */
+export function decryptSignIn(stored: string, appKey: string): GitHubSignIn {
+  const plain = decryptToken(stored, appKey);
+  return plain.startsWith("{") ? (JSON.parse(plain) as GitHubSignIn) : { accessToken: plain };
+}

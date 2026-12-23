@@ -18,7 +18,7 @@ import { upsertSummaryComment } from "../engine/publish.ts";
 import type { Checkout, RunEnvironment } from "../env/environment.ts";
 import type { GitHub } from "../github/client.ts";
 import { Slots } from "./slots.ts";
-import { Git, type ChangedLines } from "../git/git.ts";
+import { Git, type ChangedLines, type GitAuth } from "../git/git.ts";
 import { loadDependencies } from "../judge/judge.ts";
 import { buildReport, collectPrCommentInput, renderMainPrBody, renderPrComment } from "../report/report.ts";
 import { runReporter } from "../report/reporter.ts";
@@ -44,7 +44,7 @@ export interface RunDeps {
   /** Clone and push URL. Never contains a token. */
   repoUrl: string;
   /** Auth environment for git on the worker's machine (see `githubAuthEnv`). */
-  gitEnv: Record<string, string>;
+  gitEnv: GitAuth;
   authorEmail: string;
   now(): Date;
   sleep(ms: number): Promise<void>;

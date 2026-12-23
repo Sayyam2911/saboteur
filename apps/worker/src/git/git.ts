@@ -49,6 +49,9 @@ export interface Identity {
  * Environment that makes git send a GitHub token over HTTPS without putting it in a command
  * line, a remote URL or an error message.
  */
+/** Asked for at every fetch and push, because a night can outlast one GitHub token. */
+export type GitAuth = () => Promise<Record<string, string>>;
+
 export function githubAuthEnv(token: string): Record<string, string> {
   const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
   return {

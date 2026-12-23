@@ -169,7 +169,7 @@ async function makeWorld(ai: AiClient): Promise<World> {
     journal: new PostgresDurableTaskJournalStore(db),
     repo: repo!,
     repoUrl: remote,
-    gitEnv: {},
+    gitEnv: async () => ({}),
     authorEmail: "1+s@users.noreply.github.com",
     now: () => new Date("2026-12-21T01:00:00Z"),
     sleep: async () => {},

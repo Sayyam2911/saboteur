@@ -13,6 +13,7 @@ Coverage tells you a line ran. It doesn't tell you anyone checked the result. So
 
 Built for the WeMakeDevs [Night Shift](https://www.wemakedevs.org/hackathons/nightshift) hackathon with [Tirion](https://github.com/tirioncode/tirion), [Omega](https://github.com/future-agi/omega) and SonarQube Cloud.
 
+- **Demo video:** [Saboteur on YouTube](https://youtu.be/RryJyhhbswQ)
 - **SonarQube Cloud project:** [Sayyam2911_saboteur](https://sonarcloud.io/project/overview?id=Sayyam2911_saboteur)
 - **Unattended run log:** [6 hours 44 minutes on 23 December 2026](runs/4047d149-111a-4c87-a464-48d38a0385e5/run.log)
 

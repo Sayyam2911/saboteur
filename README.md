@@ -25,7 +25,7 @@ Built for the WeMakeDevs [Night Shift](https://www.wemakedevs.org/hackathons/nig
 
 ![The morning report of 23 December: 78% of planted bugs caught, up from 17%](docs/images/report-top.png)
 
-This is the real report of the unattended run. [See more of it](docs/morning-report.md), including what went wrong.
+This is the real report of the unattended run. [Scroll through all of it](docs/morning-report.md), including what went wrong.
 
 ## What the agents do
 

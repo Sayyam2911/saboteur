@@ -2,21 +2,11 @@
 
 This is the report Saboteur left after its unattended run of 6 hours 44 minutes on a fork of ChartDB. The [run log](../runs/4047d149-111a-4c87-a464-48d38a0385e5/run.log) has every step.
 
-## The city
+![Scrolling through the whole morning report, from the city turning blue to the next shift](images/report-scroll.gif)
 
-Every tower is a file. Orange means planted bugs still slip through, and blue means the tests now catch them. The tests caught 17% of the planted bugs before the run and 78% after it.
+Every tower in the city is a file. Orange means planted bugs still slip through, and blue means the tests now catch them. The tests caught 17% of the planted bugs before the run and 78% after it.
 
-![78% of planted bugs now get caught, up from 17%](images/report-top.png)
-
-## Possible real bugs
-
-Saboteur flagged eight. The report calls them real bugs, but no person has confirmed them yet.
-
-![The first two of the eight possible real bugs](images/report-bugs.png)
-
-## The night
-
-![Timeline from 13:42 to 20:26: pull requests, planting, hunting on main and wrap-up](images/report-timeline.png)
+The report calls the eight bugs it found real, but no person has confirmed them yet.
 
 ## What went wrong
 
@@ -26,3 +16,9 @@ Saboteur flagged eight. The report calls them real bugs, but no person has confi
 - The comments on two pull requests didn't mention the possible real bugs found there.
 
 The length and comment problems have been fixed in the code since then.
+
+## The full page
+
+This is the same report as one long image, joined from frames of the recording above and a shot of the finished timeline.
+
+![The full morning report on one page](images/report-full.png)

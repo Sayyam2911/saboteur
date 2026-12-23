@@ -174,6 +174,11 @@ function SonarGate({ gate }: { gate: GateView }) {
 
 const GATE_ICON: Record<GateView["state"], string> = { passing: "M6.2 10.3 L8.9 13 L13.9 7.4", failing: "M10 5.6 L10 10.8 M10 14.1 L10 14.2", unchecked: "M6.5 10 L13.5 10" };
 
+/** Puts a note next to the restart line, on the side with more room, so it never crosses the line. */
+function beside(at: number): React.CSSProperties {
+  return at > 50 ? { right: `calc(${100 - at}% + 12px)` } : { left: `calc(${at}% + 12px)` };
+}
+
 function Stars() {
   const stars = useMemo(() => {
     let seed = 5;
@@ -220,6 +225,7 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
   const towers = useMemo(() => reportCity(city, mode), [city, mode]);
   const pct = after ? view.after : view.before;
   const bugCount = view.bugs.length;
+  const firstResume = view.resumes[0];
   const prs = allPrs ? view.prs : view.prs.slice(0, FIRST_PRS);
   const d = (ms: number, r?: string): React.CSSProperties => ({ ["--d" as string]: `${ms}ms`, ...(r ? { ["--r" as string]: r } : {}) });
 
@@ -457,7 +463,7 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
             HOW THE NIGHT WENT{view.clockMarks.length ? ` · ${view.clockMarks[0]} TO ${view.clockMarks.at(-1)}` : ""}
           </div>
           <div className="timeline">
-            <div style={{ position: "absolute", left: 0, right: 0, top: -22, height: 50 }}>
+            <div style={{ position: "absolute", left: 0, right: 0, top: -54, height: 50 }}>
               <div className="traveler" aria-hidden="true" style={{ position: "absolute", top: 0, width: 0 }}>
                 <svg className="moon" width="40" height="40" viewBox="0 0 40 40" style={{ position: "absolute", left: -20, top: 0 }}>
                   <path d="M26 6 A 15 15 0 1 0 34 30 A 12 12 0 1 1 26 6 Z" fill="#2A3F86" />
@@ -473,29 +479,39 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
             <div className="track">
               <div className="phases fillbar">
                 {view.phases.map((h, i) => (
-                  <div key={i} className={`ph-${h.tone}`} style={{ flex: h.width }}>
-                    {h.label}
-                  </div>
+                  <div key={i} className={`ph-${h.tone}`} style={{ flexGrow: h.width }} />
                 ))}
               </div>
             </div>
             {view.resumes.map((m, i) => (
-              <div key={i}>
-                <div style={{ position: "absolute", left: `${m.at}%`, top: 0, bottom: 0, width: 2, background: "var(--orange-deep)" }} />
-                <div style={{ position: "absolute", left: `${m.at}%`, top: 0, transform: "translateX(10px)", fontSize: 14, lineHeight: 1.3, color: "var(--blue-deep)", fontWeight: 600, whiteSpace: "nowrap" }}>{m.label} worker back, nothing lost</div>
-                {i === 0 ? (
-                  <div className="hand pop" aria-hidden="true" style={{ ...d(800, "-2deg"), position: "absolute", left: `calc(${Math.min(m.at, 55)}% + 14px)`, bottom: -14, fontSize: 26, color: "var(--blue-deep)", whiteSpace: "nowrap" }}>
-                    &lt;- the plug was pulled. It just carried on.
-                  </div>
-                ) : null}
-              </div>
+              <div key={i} className={i === 0 ? "resume-line first" : "resume-line"} style={{ left: `${m.at}%` }} />
             ))}
+            {firstResume && view.resumeNote ? (
+              <>
+                <div className="resume-note" style={beside(firstResume.at)}>
+                  {view.resumeNote}
+                </div>
+                <div className="hand pop resume-hand" aria-hidden="true" style={{ ...d(800, "-2deg"), ...beside(firstResume.at) }}>
+                  {firstResume.at > 50 ? null : <span className="arrow">&lt;- </span>}
+                  the plug was pulled. It just carried on.
+                  {firstResume.at > 50 ? <span className="arrow"> -&gt;</span> : null}
+                </div>
+              </>
+            ) : null}
           </div>
           <div className="mono" style={{ marginTop: 22, display: "flex", justifyContent: "space-between", fontSize: 13, color: "var(--faint-day)" }}>
             {view.clockMarks.map((c, i) => (
               <span key={i}>{c}</span>
             ))}
           </div>
+          <ul className="phase-key">
+            {view.phaseKey.map((p) => (
+              <li key={p.label}>
+                <i className={`ph-${p.tone}`} aria-hidden="true" />
+                {p.label} <span>{p.time}</span>
+              </li>
+            ))}
+          </ul>
           {view.skipped.length > 0 ? (
             <details style={{ marginTop: 40, color: "var(--muted-day)", fontSize: 15 }}>
               <summary style={{ cursor: "pointer", minHeight: 44, display: "flex", alignItems: "center" }}>Left out of the percentage</summary>

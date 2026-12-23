@@ -221,7 +221,16 @@ button { font-family: inherit; }
 .timeline { position: relative; margin-top: 120px; height: 120px; }
 .timeline .track { position: absolute; left: 0; right: 0; top: 40px; height: 40px; border-radius: 12px; overflow: hidden; background: var(--chip); }
 .timeline .phases { position: absolute; inset: 0; display: flex; }
-.timeline .phases div { font-size: 14px; font-weight: 600; display: flex; align-items: center; padding: 0 14px; white-space: nowrap; overflow: hidden; }
+.timeline .phases div { flex: 0 1 0; min-width: 3px; }
+.resume-line { position: absolute; top: 40px; height: 40px; width: 2px; background: var(--orange-deep); box-shadow: 0 0 0 2px var(--paper); }
+.resume-line.first { top: 0; height: 120px; }
+.resume-note { position: absolute; top: 0; font-size: 14px; line-height: 1.3; font-weight: 600; white-space: nowrap; color: var(--blue-deep); }
+.resume-hand { position: absolute; bottom: -14px; font-size: 26px; white-space: nowrap; color: var(--blue-deep); }
+.phase-key { list-style: none; margin: 24px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 10px 28px; font-size: 15px; }
+.phase-key li { display: inline-flex; align-items: center; gap: 9px; }
+.phase-key i { width: 14px; height: 14px; border-radius: 4px; }
+.phase-key span { color: var(--muted-day); }
+.ph-setup { background: #cfc8ba; }
 .ph-plant { background: #ffc9a3; color: #5a2508; }
 .ph-hunt { background: var(--orange); color: #2a1204; }
 .ph-prs { background: #6e8bea; color: var(--text-day); }
@@ -313,6 +322,10 @@ button { font-family: inherit; }
   .card { position: relative !important; left: auto !important; right: auto !important; top: auto !important; width: auto !important; }
   .report-hero .scene { opacity: .35; }
   .bug-grid { grid-template-columns: 1fr !important; }
+  .resume-line.first { height: 90px; }
+  .resume-note { white-space: normal; }
+  .resume-hand { left: 0 !important; right: auto !important; font-size: 21px; }
+  .resume-hand .arrow { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -369,6 +382,8 @@ button { font-family: inherit; }
 .shift-night .tag.blue { background: #1e2a5c; color: #bfd0ff; }
 .shift-night .tag.orange, .shift-night .ph-prs, .shift-night .ph-wrap { color: #0b1024; }
 .shift-night .ph-end { color: #04060d; }
+.shift-night .phases .ph-wrap, .shift-night .phase-key .ph-wrap { background: #c3d2ff; }
+.shift-night .ph-setup { background: #33406f; }
 .shift-night .ph-plant { background: #5a2a14; color: #ffd9bd; }
 .shift-night .grid-day { background-image: linear-gradient(#17244f 1px, transparent 1px), linear-gradient(90deg, #17244f 1px, transparent 1px); }
 .shift-night .sunglow { background: radial-gradient(circle, rgba(127,160,255,.20) 0%, rgba(127,160,255,.07) 38%, transparent 68%); }

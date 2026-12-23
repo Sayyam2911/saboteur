@@ -140,6 +140,28 @@ describe("nightPhases", () => {
     expect(resumes[0]?.at).toBeCloseTo((90 / 360) * 100);
   });
 
+  const run = (minutes: number, timeline: [number, string, string?][]) => {
+    const at = (m: number) => new Date(Date.parse("2026-12-23T06:00:00.000Z") + m * 60_000).toISOString();
+    return night({ startedAt: at(0), endedAt: at(minutes), timeline: timeline.map(([m, type, detail]) => ({ at: at(m), type, detail: detail ?? null })) });
+  };
+
+  it("calls the time before the first target getting ready, not a second Plant", () => {
+    const v = buildReportView(run(25, [[0, "run.started"], [3, "target.started", "main"], [8, "scan.done"], [20, "target.wrapup"]]), "UTC");
+    expect(v.phaseKey.map((p) => [p.label, p.time])).toEqual([["Getting ready", "3 min"], ["Plant", "5 min"], ["Hunt on main", "12 min"], ["Wrap up", "5 min"]]);
+  });
+
+  it("draws pull requests as one stretch, even when some wrap up early or start again after a restart", () => {
+    const r = run(42, [[0, "run.started"], [5, "target.started", "pr"], [22, "target.wrapup"], [22, "target.started", "pr"], [27, "worker.resumed"], [28, "target.started", "pr"], [38, "target.wrapup"]]);
+    expect(nightPhases(r).phases.map((p) => p.label)).toEqual(["Getting ready", "Pull requests", "Wrap up"]);
+    expect(buildReportView(r, "UTC").resumeNote).toBe("06:27 worker back, nothing lost");
+  });
+
+  it("goes on hunting after a restart, and counts the restarts", () => {
+    const r = run(420, [[0, "target.started", "main"], [6, "scan.done"], [190, "worker.resumed"], [191, "target.started", "main"], [280, "worker.resumed"], [281, "target.started", "main"], [400, "target.wrapup"]]);
+    expect(nightPhases(r).phases.map((p) => p.label)).toEqual(["Plant", "Hunt on main", "Wrap up"]);
+    expect(buildReportView(r, "UTC").resumeNote).toBe("worker back 2 times, nothing lost");
+  });
+
   it("draws nothing for a run with no start or end", () => {
     expect(nightPhases(night({ startedAt: null, endedAt: null, timeline: [] })).phases).toEqual([]);
   });

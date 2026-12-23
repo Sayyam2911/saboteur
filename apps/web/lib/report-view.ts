@@ -71,7 +71,7 @@ export interface Phase {
   label: string;
   /** Share of the night, 0..100. */
   width: number;
-  tone: "plant" | "hunt" | "prs" | "wrap" | "end";
+  tone: "setup" | "plant" | "hunt" | "prs" | "wrap" | "end";
 }
 
 export interface Marker {
@@ -98,7 +98,9 @@ export interface ReportView {
   patterns: string[];
   prs: PrView[];
   phases: Phase[];
+  phaseKey: { label: string; tone: Phase["tone"]; time: string }[];
   resumes: Marker[];
+  resumeNote: string | null;
   clockMarks: string[];
   attention: AttentionItem[];
   skipped: { label: string; n: number }[];
@@ -140,33 +142,66 @@ export function nightPhases(r: Report): { phases: Phase[]; resumes: Marker[] } {
   const span = end - start;
   const at = (iso: string) => Math.min(100, Math.max(0, ((Date.parse(iso) - start) / span) * 100));
 
-  // main: target.started -> plant (scan) -> first scan.done -> hunt -> target.wrapup -> wrap up;
-  // then each PR target, drawn as one "pull requests" stretch with its own wrap-ups.
-  const marks: { at: number; label: string; tone: Phase["tone"] }[] = [];
+  // Getting ready (checkout, install, the project's own tests) lasts until the first target starts.
+  // Pull requests run first and side by side, so they are one stretch; then main: plant until the
+  // first scan is done, hunt, wrap up. After a restart a target starts again where it was.
+  const marks: Omit<Phase, "width">[] = [];
+  const starts: number[] = [];
   const push = (iso: string, label: string, tone: Phase["tone"]) => {
-    if (marks.at(-1)?.tone !== tone) marks.push({ at: at(iso), label, tone });
+    if (marks.at(-1)?.tone === tone) return;
+    marks.push({ label, tone });
+    starts.push(at(iso));
   };
+  const lastStart = r.timeline.findLastIndex((e) => e.type === "target.started");
   let target: "main" | "pr" | null = null;
   let hunting = false;
-  for (const e of r.timeline) {
+  for (const [i, e] of r.timeline.entries()) {
     if (e.type === "target.started") {
       target = e.detail === "pr" ? "pr" : "main";
-      hunting = false;
-      push(e.at, target === "main" ? "Plant" : "Pull requests", target === "main" ? "plant" : "prs");
+      if (target === "pr") push(e.at, "Pull requests", "prs");
+      else if (hunting) push(e.at, "Hunt on main", "hunt");
+      else push(e.at, "Plant", "plant");
     } else if (e.type === "scan.done" && target === "main" && !hunting) {
       hunting = true;
       push(e.at, "Hunt on main", "hunt");
-    } else if (e.type === "target.wrapup") {
+    } else if (e.type === "target.wrapup" && (target === "main" || i > lastStart)) {
       push(e.at, "Wrap up", "wrap");
     }
   }
-  marks.sort((a, b) => a.at - b.at);
-  if (marks.length === 0 || (marks[0]?.at ?? 0) > 0) marks.unshift({ at: 0, label: marks.length ? "Plant" : "The night", tone: "plant" });
-  const phases: Phase[] = marks
-    .map((m, i) => ({ label: m.label, tone: m.tone, width: (marks[i + 1]?.at ?? 100) - m.at }))
-    .filter((p) => p.width > 0.2);
-  const resumes = r.timeline.filter((e) => e.type === "worker.resumed").map((e) => ({ at: at(e.at), label: e.at }));
-  return { phases, resumes };
+  if (marks.length === 0) return { phases: [{ label: "The night", tone: "plant", width: 100 }], resumes: resumesOf(r, at) };
+  if ((starts[0] ?? 0) > 0) {
+    marks.unshift({ label: "Getting ready", tone: "setup" });
+    starts.unshift(0);
+  }
+  const phases: Phase[] = [];
+  marks.forEach((m, i) => {
+    const width = (starts[i + 1] ?? 100) - (starts[i] ?? 0);
+    const last = phases.at(-1);
+    // Too short to see: its time goes to the stretch before it, and equal neighbours become one.
+    if (last && (width <= 0.2 || last.tone === m.tone)) last.width += width;
+    else if (width > 0.2) phases.push({ ...m, width });
+  });
+  return { phases, resumes: resumesOf(r, at) };
+}
+
+function resumesOf(r: Report, at: (iso: string) => number): Marker[] {
+  return r.timeline.filter((e) => e.type === "worker.resumed").map((e) => ({ at: at(e.at), label: e.at }));
+}
+
+/** One entry per kind of phase, with the time it took in all: the key under the bar. */
+export function phaseKey(phases: Phase[], minutes: number): { label: string; tone: Phase["tone"]; time: string }[] {
+  const total = new Map<string, Phase>();
+  for (const p of phases) total.set(p.label, { ...p, width: p.width + (total.get(p.label)?.width ?? 0) });
+  return [...total.values()].map((p) => {
+    const took = Math.round((p.width / 100) * minutes);
+    return { label: p.label, tone: p.tone, time: took < 1 ? "under 1 min" : duration(took) };
+  });
+}
+
+/** "03:14 worker back, nothing lost", or how often when it was more than once. */
+function resumeNote(times: string[]): string | null {
+  if (times.length === 0) return null;
+  return times.length === 1 ? `${times[0]} worker back, nothing lost` : `worker back ${times.length} times, nothing lost`;
 }
 
 /** What needs a look first: real bugs and a failing gate, then new tests, then the quiet ones. */
@@ -268,6 +303,7 @@ export function buildReportView(r: Report, timeZone: string, gates: SonarGates =
   }
 
   const { phases, resumes } = nightPhases(r);
+  const nightMinutes = r.startedAt && r.endedAt ? (Date.parse(r.endedAt) - Date.parse(r.startedAt)) / 60_000 : (r.durationMinutes ?? 0);
   const mark = (p: number) => {
     if (!r.startedAt || !r.endedAt) return "";
     const s = Date.parse(r.startedAt);
@@ -313,8 +349,10 @@ export function buildReportView(r: Report, timeZone: string, gates: SonarGates =
     patterns: r.patterns ?? [],
     prs: prs.toSorted((a, b) => prRank(a) - prRank(b)),
     phases,
+    phaseKey: phaseKey(phases, nightMinutes),
     resumes: resumes.map((m) => ({ at: m.at, label: clock(m.label, timeZone) })),
-    clockMarks: r.startedAt && r.endedAt ? [0, 1, 2, 3, 4].map(mark) : [],
+    resumeNote: resumeNote(resumes.map((m) => clock(m.label, timeZone))),
+    clockMarks: r.startedAt && r.endedAt ? (nightMinutes < 5 ? [0, 4] : [0, 1, 2, 3, 4]).map(mark) : [],
     attention,
     skipped: Object.entries(r.skipped)
       .filter(([, n]) => n > 0)

@@ -19,6 +19,6 @@ The length and comment problems have been fixed in the code since then.
 
 ## The full page
 
-This is the same report as one long image, joined from frames of the recording above and a shot of the finished timeline.
+This is the same report as one long image. Both the image and the GIF are joined from screen recordings and screenshots of the report.
 
 ![The full morning report on one page](images/report-full.png)

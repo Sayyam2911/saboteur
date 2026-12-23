@@ -168,11 +168,15 @@ export async function buildReport(db: Q.Db, runId: string, ending: { status?: st
 
 // ---- Markdown --------------------------------------------------------------------------------
 
+/** Main's pull request speaks of main's files only: the open pull requests have their own comments. */
 function headlineSentence(r: Report): string {
-  const { before, after } = r.headline;
+  const main = r.services.filter((s) => s.target === "main");
+  const sum = (key: "mutantsTotal" | "caughtBefore" | "caughtAfter") => main.reduce((n, s) => n + s[key], 0);
+  const before = pct(sum("caughtBefore"), sum("mutantsTotal"));
+  const after = pct(sum("caughtAfter"), sum("mutantsTotal"));
   if (after === null) return "Nothing was scanned tonight.";
   // The percentage says nothing about files the night didn't reach.
-  const checked = new Set(r.services.filter((s) => s.mutantsTotal > 0).map((s) => s.path)).size;
+  const checked = new Set(main.filter((s) => s.mutantsTotal > 0).map((s) => s.path)).size;
   const files = checked === 1 ? "one file" : `${checked} files`;
   const where = `the bugs planted in the ${files} checked tonight`;
   return before === null || before === after

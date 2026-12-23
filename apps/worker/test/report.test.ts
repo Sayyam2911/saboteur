@@ -99,7 +99,8 @@ describe("rendering", () => {
     const { f } = await seed();
     const body = renderMainPrBody(await buildReport(f.ctx.db, f.ctx.runId), "https://saboteur.test/runs/1");
     expect(body).toContain("up from **50%**");
-    expect(body).toContain("**83%**");
+    // Main only: (2 + 1) of its 4 bugs. The PR in the seed has its own comment.
+    expect(body).toContain("**75%**");
     expect(body).toMatch(/of the bugs planted in the (one file|[1-9]\d* files) checked tonight/);
     expect(body).toContain("| 1 (main) · 1 (PRs) | 1 | 1 |");
     expect(body).toContain("allows a refund equal to the payment");

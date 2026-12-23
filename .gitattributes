@@ -1,1 +1,3 @@
 * text=auto eol=lf
+# Run logs are evidence: committed byte for byte.
+runs/** -text

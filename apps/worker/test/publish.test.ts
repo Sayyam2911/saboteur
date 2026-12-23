@@ -113,8 +113,12 @@ describe("publishTarget", () => {
   it("leaves an earlier pull request of the same day alone and takes the next branch name", async () => {
     const { f, remote, input } = await setup();
     // An earlier run today already pushed something else to today's branch.
-    const other = "git -c user.name=t -c user.email=t@t commit-tree -m earlier HEAD^{tree}";
-    await f.exec.real.exec(`git push -q "${remote}" $(${other}):refs/heads/saboteur/2026-12-21`, { cwd: f.root });
+    // The commit's id is read here, not through `$(...)`, which only works in sh; the tree is quoted
+    // because `^` is an escape character in cmd.exe.
+    const commit = await f.exec.real.exec('git -c user.name=t -c user.email=t@t commit-tree -m earlier "HEAD^{tree}"', { cwd: f.root });
+    expect(commit.code).toBe(0);
+    const pushed = await f.exec.real.exec(`git push -q "${remote}" ${commit.stdout.trim()}:refs/heads/saboteur/2026-12-21`, { cwd: f.root });
+    expect(pushed.code).toBe(0);
     const gh = new FakeGitHub();
     const out = await publishTarget(f.ctx, input({ gh }));
     expect(out).toMatchObject({ status: "pushed", branch: "saboteur/2026-12-21-2" });

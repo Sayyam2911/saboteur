@@ -236,7 +236,8 @@ describe("rounds with bugs the AI invents", () => {
     const lanes = await Promise.all(
       [1, 2].map(async () => {
         const root = await mkdtemp(join(tmpdir(), "sab-lane-"));
-        await new LocalExecutor().exec(`git clone -q "${ctx.root}" "${root}"`);
+        // No line-ending conversion: the planted bugs' positions come from the target's own files.
+        await new LocalExecutor().exec(`git clone -q -c core.autocrlf=false "${ctx.root}" "${root}"`);
         const exec = new Project(root);
         return { ...ctx, root, executor: exec, git: new Git(exec, root) };
       }),

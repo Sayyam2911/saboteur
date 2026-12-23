@@ -74,8 +74,21 @@ class Writer implements AiClient {
   running = 0;
   most = 0;
   skip: (path: string, fn: number) => boolean = () => false;
+  /**
+   * The first `meet` calls wait until that many are running at once (or `meetMs` has passed), so
+   * lanes that start some time apart, as on a busy machine, still overlap. Lanes that cannot run
+   * together leave `most` lower and fail the test.
+   */
+  meet = 0;
+  meetMs = 30_000;
+  private started = 0;
   async run(req: AiRequest): Promise<AiResult> {
+    const nth = ++this.started;
     this.most = Math.max(this.most, ++this.running);
+    if (nth <= this.meet) {
+      const until = Date.now() + this.meetMs;
+      while (this.running < this.meet && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
+    }
     await new Promise((r) => setTimeout(r, 30));
     const wb = req.writablePaths[0]!;
     this.files.push(wb);
@@ -106,7 +119,9 @@ async function setup(ai: AiClient, sizes: Record<string, number>) {
   };
   const lane = async (): Promise<TargetContext> => {
     const root = await mkdtemp(join(tmpdir(), "sab-lane-"));
-    await project.real.exec(`git clone -q "${ctx.root}" "${root}"`);
+    // No line-ending conversion (Git for Windows defaults to CRLF): a bug's position in the target's
+    // files must be the same position in the lane's.
+    await project.real.exec(`git clone -q -c core.autocrlf=false "${ctx.root}" "${root}"`);
     const exec = new Project(root);
     return { ...ctx, root, executor: exec, git: new Git(exec, root) };
   };
@@ -148,6 +163,7 @@ describe("rounds", () => {
 
   it("works several files at once in separate checkouts and merges them into the target's own", async () => {
     const ai = new Writer();
+    ai.meet = 3; // three lanes, so three sessions at the same time
     const { ctx, lane, jobs } = await setup(ai, { a: 2, b: 2, c: 2, d: 2 });
     const lanes = [await lane(), await lane(), await lane()];
     expect(await runRounds(ctx, lanes)).toBe("complete");

@@ -20,7 +20,7 @@ export interface WorkerOptions {
   /** Wake the loop on `NOTIFY saboteur_commands`; polling is the fallback (docs/02). */
   subscribe?: (onNotify: () => void) => Promise<() => Promise<void> | void>;
   log?: (message: string, data?: Record<string, unknown>) => void;
-  /** After this many failed attempts at one run it is marked failed instead of retried. */
+  /** After this many failed attempts at one run it is marked failed instead of retried, once its time is up. */
   maxRunFailures?: number;
   retryDelayMs?: number;
 }
@@ -204,7 +204,9 @@ export class Worker {
           const open = await Q.findUnfinishedRun(this.o.db, repo.id);
           if (open?.id !== run.id) return;
           await recorder.event("run.error", { attempt: n, error: e.message });
-          if (n >= (this.o.maxRunFailures ?? 3)) {
+          // A connection that drops a few times in a long night must not end it: with time left the run goes on.
+          const timeLeft = open.deadlineAt !== null && this.o.now().getTime() < open.deadlineAt.getTime();
+          if (n >= (this.o.maxRunFailures ?? 3) && !timeLeft) {
             await Q.updateRun(this.o.db, run.id, { status: "failed", endedAt: this.o.now() });
           }
         } finally {

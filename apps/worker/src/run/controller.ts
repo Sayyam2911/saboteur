@@ -439,9 +439,14 @@ async function advanceMain(deps: RunDeps, plan: TargetPlan, work: { complete?: b
 
 async function runOneTarget(deps: RunDeps, runId: string, plan: TargetPlan, night: Night): Promise<void> {
   const { recorder } = night;
+  let lastTries = 0;
   for (;;) {
     const { attempt } = await phaseState(deps.journal, runId, `target:${plan.id}`);
-    if (attempt > MAX_TARGET_ATTEMPTS) {
+    // Main is the rest of the night: while there is time it picks up where it failed, and at
+    // wrap-up it still gets its tries to push what it has.
+    const isLastTry = plan.kind === "pr" || night.shouldStop();
+    if (isLastTry) lastTries++;
+    if (isLastTry && (plan.kind === "pr" ? attempt : lastTries) > MAX_TARGET_ATTEMPTS) {
       await skipTarget(deps, recorder, plan, "error: the target kept failing; see the run log");
       await releaseTarget(deps, runId, plan);
       return;
@@ -477,7 +482,7 @@ async function runOneTarget(deps: RunDeps, runId: string, plan: TargetPlan, nigh
     }
     const failed = receipt.steps.find((s) => s.status === "failed");
     await recorder.event("target.failed", { targetId: plan.id, attempt, step: failed?.stepId ?? "", error: (failed?.error ?? "").split("\n")[0] ?? "" });
-    await deps.sleep(Math.min(30_000 * 2 ** (attempt - 1), 10 * 60_000));
+    await deps.sleep(Math.min(30_000 * 2 ** (attempt - 1), plan.kind === "main" ? 2 * 60_000 : 10 * 60_000));
   }
 }
 

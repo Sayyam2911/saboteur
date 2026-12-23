@@ -84,7 +84,8 @@ export function readOutcome(role: AiRole, res: Pick<ExecResult, "code" | "stdout
   if (res.code === 75 || classification === "connection_lost") {
     throw failed(new AiInfraError("tirion lost its connection to the model provider"));
   }
-  if (classification === "budget_cap") throw failed(new AiInfraError("tirion hit a cost or input cap", false));
+  // The cap is per session, so it is about this one piece of work, not about the night.
+  if (classification === "budget_cap") throw failed(new AiOutputError("tirion hit its cost or input cap for one session"));
   if (classification === "structured_output_invalid") {
     throw failed(new AiOutputError("tirion's answer did not match the required schema"));
   }

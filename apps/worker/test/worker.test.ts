@@ -24,7 +24,7 @@ afterEach(async () => {
   h = null;
 });
 
-async function setup(opts: { fail?: boolean; maxRunFailures?: number; start?: Date } = {}): Promise<Harness> {
+async function setup(opts: { fail?: boolean; maxRunFailures?: number; start?: Date; onExecute?: (x: Pick<Harness, "clock" | "executed">) => void } = {}): Promise<Harness> {
   const { db, close } = await createTestDb();
   const [user] = await db.insert(Q.schema.users).values({ githubId: 1, login: "s", accessToken: "x" }).returning();
   const [repo] = await db.insert(Q.schema.repositories).values({ userId: user!.id, owner: "o", name: "r" }).returning();
@@ -44,6 +44,7 @@ async function setup(opts: { fail?: boolean; maxRunFailures?: number; start?: Da
     execute: async (deps, runId) => {
       executed.push(runId);
       signalsOf.set(runId, deps.signals);
+      opts.onExecute?.({ clock, executed });
       await Q.updateRun(db, runId, { status: "working", startedAt: clock.now }); // as executeRun does
       if (opts.fail) throw new Error("planning failed");
       while (!gate.open) await new Promise((r) => setTimeout(r, 5));
@@ -166,6 +167,19 @@ describe("Worker", () => {
     expect(x.executed).toEqual([run.id, run.id]);
     expect((await Q.getRun(x.db, run.id))?.status).toBe("failed");
     expect((await Q.listEvents(x.db, run.id)).filter((e) => e.type === "run.error")).toHaveLength(2);
+  });
+
+  it("never gives up on a run that still has time left", async () => {
+    const deadlineAt = new Date("2026-12-20T13:00:00Z");
+    const onExecute = ({ clock, executed }: Pick<Harness, "clock" | "executed">) => {
+      if (executed.length === 5) clock.now = deadlineAt;
+    };
+    const x = (h = await setup({ fail: true, maxRunFailures: 2, onExecute }));
+    const run = await Q.createRun(x.db, { repositoryId: x.repoId, trigger: "manual", status: "queued", deadlineAt });
+    await x.worker.start();
+    await x.worker.whenIdle();
+    expect(x.executed).toHaveLength(5);
+    expect((await Q.getRun(x.db, run.id))?.status).toBe("failed");
   });
 
   it("does nothing, and does not crash, when no repository is monitored", async () => {

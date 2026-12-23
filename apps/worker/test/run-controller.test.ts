@@ -420,17 +420,46 @@ describe("executeRun", () => {
     expect([job?.status, job?.triesUsed]).toEqual(["accepted", 1]); // the failed try was not counted
   });
 
-  it("gives up on a target that keeps failing, without failing the other work", async () => {
-    const ai: AiClient = { run: async () => Promise.reject(new AiInfraError("no key", false)) };
+  it("keeps going back to main while the night lasts, however often it failed", async () => {
+    let failures = 5;
+    const inner = new FixtureAi([WRITER, REPORTER]);
+    const ai: AiClient = {
+      run: async (r) => {
+        if (r.role === "file_writer" && failures-- > 0) throw new AiInfraError("not now", false);
+        return inner.run(r);
+      },
+    };
     const w = (world = await makeWorld(ai));
     const runId = await w.newRun();
+    expect(await executeRun(w.deps, runId)).toBe("complete");
+    expect((await events(w, runId)).filter((t) => t === "target.failed")).toHaveLength(5);
+    expect(w.gh.pulls).toHaveLength(1);
+  });
+
+  it("lets a failing main go once the night is over", async () => {
+    const ai: AiClient = { run: async () => Promise.reject(new AiInfraError("no key", false)) };
+    const w = (world = await makeWorld(ai));
+    let clock = w.deps.now().getTime();
+    w.deps.now = () => new Date(clock);
+    w.deps.sleep = async () => void (clock += 4 * 3600_000);
+    const runId = await w.newRun();
+    expect(await executeRun(w.deps, runId)).not.toBe("complete");
+    expect((await Q.getRun(w.deps.db, runId))?.endedAt).not.toBeNull();
+  });
+
+  it("gives up on a pull request that keeps failing, without failing the other work", async () => {
+    const ai: AiClient = { run: async () => Promise.reject(new AiInfraError("no key", false)) };
+    const w = (world = await makeWorld(ai));
+    await openPr(w);
+    await Q.setLastScannedMainSha(w.deps.db, w.deps.repo.id, w.gh.mainSha);
+    w.deps.repo = (await Q.getRepository(w.deps.db, w.deps.repo.id))!;
+    const runId = await w.newRun();
     expect(await executeRun(w.deps, runId)).toBe("failed");
-    const [target] = await Q.listTargets(w.deps.db, runId);
+    const target = (await Q.listTargets(w.deps.db, runId)).find((t) => t.kind === "pr");
     expect(target?.status).toBe("skipped");
     expect(target?.skipReason).toContain("error:");
     expect((await events(w, runId)).filter((t) => t === "target.failed")).toHaveLength(3);
-    expect(w.env.releases).toHaveLength(1); // its checkout and container do not outlive the run
-    expect((await Q.getRepository(w.deps.db, w.deps.repo.id))?.lastScannedMainSha).toBeNull();
+    expect(w.env.releases).toHaveLength(2); // no checkout or container outlives the run
   });
 
   it("ends as stopped, doing no new work, when a stop was requested", async () => {

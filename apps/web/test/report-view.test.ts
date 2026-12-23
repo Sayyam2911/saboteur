@@ -109,6 +109,12 @@ describe("buildReportView", () => {
     expect(buildReportView(night(), "UTC", { main: "OK" }).mainGate?.state).toBe("passing");
   });
 
+  it("puts the surest real bugs first", () => {
+    const [bug] = night().bugs;
+    const bugs = ["unclear", "likely_bug", "unclear", "likely_bug"].map((verdict, i) => ({ ...bug!, verdict, summary: `bug ${i}` }));
+    expect(buildReportView(night({ bugs }), "UTC").bugs.map((b) => b.title)).toEqual(["bug 1", "bug 3", "bug 0", "bug 2"]);
+  });
+
   it("puts pull requests that need a look first, whatever their number", () => {
     const pr = (number: number, testsAdded: number, realBugs = 0) => ({ number, status: "pushed", testsAdded, realBugs, skipReason: null, url: "" });
     const v = buildReportView(night({ prs: [pr(1, 0), pr(2, 3), pr(3, 1), pr(4, 2, 1), pr(5, 2)] }), "UTC", { 2: "OK", 3: "ERROR", 4: "OK", 5: "OK" });
@@ -154,6 +160,27 @@ describe("nightPhases", () => {
     const r = run(42, [[0, "run.started"], [5, "target.started", "pr"], [22, "target.wrapup"], [22, "target.started", "pr"], [27, "worker.resumed"], [28, "target.started", "pr"], [38, "target.wrapup"]]);
     expect(nightPhases(r).phases.map((p) => p.label)).toEqual(["Getting ready", "Pull requests", "Wrap up"]);
     expect(buildReportView(r, "UTC").resumeNote).toBe("06:27 worker back, nothing lost");
+  });
+
+  it("shows main and the pull requests together while both run", () => {
+    const at = (m: number) => new Date(Date.parse("2026-12-23T06:00:00.000Z") + m * 60_000).toISOString();
+    const r = run(55, [[0, "target.started", "pr"], [3, "target.started", "main"], [4, "target.started", "pr"], [9, "scan.done"], [49, "target.wrapup"]]);
+    const v = buildReportView(r, "UTC", {}, [
+      { kind: "pr", start: at(0), end: at(10), wrapup: null },
+      { kind: "main", start: at(3), end: at(54), wrapup: at(49) },
+      { kind: "pr", start: at(4), end: at(30), wrapup: null },
+    ]);
+    expect(v.phaseKey.map((p) => [p.label, p.time])).toEqual([["Pull requests", "3 min"], ["Main and pull requests", "27 min"], ["Hunt on main", "19 min"], ["Wrap up", "6 min"]]);
+  });
+
+  it("keeps pull requests and main apart when main waits for them", () => {
+    const at = (m: number) => new Date(Date.parse("2026-12-23T06:00:00.000Z") + m * 60_000).toISOString();
+    const r = run(420, [[4, "target.started", "pr"], [10, "scan.done"], [80, "target.started", "main"], [90, "scan.done"], [400, "target.wrapup"]]);
+    const { phases } = nightPhases(r, [
+      { kind: "pr", start: at(4), end: at(74), wrapup: null },
+      { kind: "main", start: at(80), end: at(419), wrapup: at(400) },
+    ]);
+    expect(phases.map((p) => [p.label, Math.round((p.width * 420) / 100)])).toEqual([["Getting ready", 4], ["Pull requests", 76], ["Plant", 10], ["Hunt on main", 310], ["Wrap up", 20]]);
   });
 
   it("goes on hunting after a restart, and counts the restarts", () => {

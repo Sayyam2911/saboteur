@@ -39,7 +39,7 @@ export default async function RunReport({ params }: { params: Promise<{ id: stri
     <>
       <AppHeader day />
       <main id="content" tabIndex={-1}>
-        <Report view={buildReportView(report, settings.timezone, await Q.sonarGates(db(), run.id))} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} dark={await nightShift()} />
+        <Report view={buildReportView(report, settings.timezone, await Q.sonarGates(db(), run.id), await Q.targetSpans(db(), run.id))} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} dark={await nightShift()} />
       </main>
     </>
   );

@@ -199,10 +199,12 @@ function Stars() {
 
 /** One row of cards; the rest wait behind a button, so a busy night does not fill the page. */
 const FIRST_PRS = 4;
+const FIRST_BUGS = 2;
 
 export function Report({ view, city, nextShift, demo = false, dark = false }: Props) {
   const [mode, setMode] = useState<"before" | "after">("before");
   const [allPrs, setAllPrs] = useState(false);
+  const [allBugs, setAllBugs] = useState(false);
   const reduce = useReduceMotion();
   const root = useRef<HTMLDivElement>(null);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
@@ -226,6 +228,7 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
   const pct = after ? view.after : view.before;
   const bugCount = view.bugs.length;
   const firstResume = view.resumes[0];
+  const bugs = allBugs ? view.bugs : view.bugs.slice(0, FIRST_BUGS);
   const prs = allPrs ? view.prs : view.prs.slice(0, FIRST_PRS);
   const d = (ms: number, r?: string): React.CSSProperties => ({ ["--d" as string]: `${ms}ms`, ...(r ? { ["--r" as string]: r } : {}) });
 
@@ -355,8 +358,8 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
               </div>
             </div>
             <div className="bug-grid" style={{ marginTop: 80, display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(420px, 100%), 1fr))", gap: 28 }}>
-              {view.bugs.map((b, i) => (
-                <article key={b.analysisId} className="bug rise" style={d(200 + i * 200)}>
+              {bugs.map((b, i) => (
+                <article key={b.analysisId} className="bug rise" style={d(200 + (i % FIRST_BUGS) * 200)}>
                   <div className="glow" />
                   <Nox mood="realbug" size={130} className="nox-peek nox-hide-sm" style={{ position: "absolute", right: -14, bottom: -20 }} />
                   <div className="mono" style={{ position: "relative", display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", fontSize: 14 }}>
@@ -368,7 +371,7 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
                   {b.code ? (
                     <div style={{ position: "relative", marginTop: 44 }}>
                       <pre>{b.code}</pre>
-                      <div className="hand pop" aria-hidden="true" style={{ ...d(1900 + i * 300, "-4deg"), position: "absolute", right: 10, top: -34, fontSize: 25, color: "#FFB78A" }}>
+                      <div className="hand pop" aria-hidden="true" style={{ ...d(1900 + (i % FIRST_BUGS) * 300, "-4deg"), position: "absolute", right: 10, top: -34, fontSize: 25, color: "#FFB78A" }}>
                         {b.note}
                       </div>
                     </div>
@@ -381,7 +384,7 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
                     <div>
                       <div className="kv">HOW SURE</div>
                       <div style={{ marginTop: 10, height: 6, borderRadius: 3, background: "#1E2648" }}>
-                        <div className="grow" style={{ ...d(1200 + i * 300), height: 6, borderRadius: 3, width: `${b.confidence}%`, background: "#FF8A3D" }} />
+                        <div className="grow" style={{ ...d(1200 + (i % FIRST_BUGS) * 300), height: 6, borderRadius: 3, width: `${b.confidence}%`, background: "#FF8A3D" }} />
                       </div>
                       <div style={{ marginTop: 8 }}>{b.confidenceText}</div>
                     </div>
@@ -396,6 +399,11 @@ export function Report({ view, city, nextShift, demo = false, dark = false }: Pr
                 </article>
               ))}
             </div>
+            {bugs.length < bugCount ? (
+              <button type="button" className="btn btn-sm btn-ghost-night show-more" onClick={() => setAllBugs(true)}>
+                Show {bugCount - bugs.length} more real bug{bugCount - bugs.length === 1 ? "" : "s"}
+              </button>
+            ) : null}
           </div>
         </section>
       ) : null}

@@ -231,6 +231,7 @@ button { font-family: inherit; }
 .phase-key i { width: 14px; height: 14px; border-radius: 4px; }
 .phase-key span { color: var(--muted-day); }
 .ph-setup { background: #cfc8ba; }
+.ph-both { background: linear-gradient(180deg, var(--orange) 50%, #6e8bea 50%); }
 .ph-plant { background: #ffc9a3; color: #5a2508; }
 .ph-hunt { background: var(--orange); color: #2a1204; }
 .ph-prs { background: #6e8bea; color: var(--text-day); }

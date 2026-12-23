@@ -82,6 +82,27 @@ describe("dashboard reads", () => {
     expect(await q.sonarGates(db, run.id)).toEqual({ main: "ERROR", 9: "OK" });
   });
 
+  it("says when each target was worked on, leaving out the skipped ones", async () => {
+    const r = await repo();
+    const run = await q.createRun(db, { repositoryId: r.id, trigger: "nightly", status: "complete" });
+    const main = await q.createTarget(db, { runId: run.id, kind: "main" });
+    const pr = await q.createTarget(db, { runId: run.id, kind: "pr", prNumber: 9 });
+    const skipped = await q.createTarget(db, { runId: run.id, kind: "pr", prNumber: 10 });
+    const say = async (type: string, payload: Record<string, string | number>) => (await q.appendEvent(db, run.id, type, payload)).at.toISOString();
+    await say("target.skipped", { targetId: skipped.id });
+    const prStart = await say("target.started", { targetId: pr.id });
+    const mainStart = await say("target.started", { targetId: main.id });
+    await say("target.started", { targetId: pr.id }); // after a restart
+    await say("target.done", { targetId: pr.id });
+    const reviewed = await say("review.done", { pr: 9 });
+    const wrapup = await say("target.wrapup", { targetId: main.id });
+    const done = await say("target.done", { targetId: main.id });
+    const spans = new Map((await q.targetSpans(db, run.id)).map((s) => [s.kind, s]));
+    expect(spans.size).toBe(2);
+    expect(spans.get("pr")).toEqual({ kind: "pr", start: prStart, end: reviewed, wrapup: null });
+    expect(spans.get("main")).toEqual({ kind: "main", start: mainStart, end: done, wrapup });
+  });
+
   it("shows the job in progress with its planted bug and newest try, and counts jobs", async () => {
     const r = await repo();
     const run = await q.createRun(db, { repositoryId: r.id, trigger: "manual", status: "working" });

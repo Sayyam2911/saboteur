@@ -39,7 +39,7 @@ export default async function Dashboard() {
           <div className="wrap row" style={{ justifyContent: "flex-end" }}>
             <CommandButton type="run_now" label="Run now" className="btn btn-sm btn-ink" />
           </div>
-          <Report view={buildReportView(report, settings.timezone, await Q.sonarGates(db(), last.id))} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} dark={await nightShift()} />
+          <Report view={buildReportView(report, settings.timezone, await Q.sonarGates(db(), last.id), await Q.targetSpans(db(), last.id))} city={report.services} nextShift={nextShiftLabel(settings.nightlyStart)} dark={await nightShift()} />
         </main>
       </>
     );

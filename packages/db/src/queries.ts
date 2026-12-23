@@ -400,6 +400,27 @@ export async function sonarGates(db: Db, runId: string): Promise<Record<string, 
   return gates;
 }
 
+/** When each target of a run was worked on: from its first start to the last thing said about it. */
+export async function targetSpans(db: Db, runId: string): Promise<{ kind: string; start: string; end: string; wrapup: string | null }[]> {
+  const about = sql`(${s.targets.id}::text = ${s.events.payload}->>'targetId' or (${s.targets.kind} = 'pr' and ${s.targets.prNumber}::text = ${s.events.payload}->>'pr'))`;
+  const rows = await db
+    .select({ id: s.targets.id, kind: s.targets.kind, type: s.events.type, at: s.events.at })
+    .from(s.events)
+    .innerJoin(s.targets, and(eq(s.targets.runId, s.events.runId), about))
+    .where(eq(s.events.runId, runId))
+    .orderBy(asc(s.events.at), asc(s.events.createdAt));
+  const spans = new Map<string, { kind: string; start: string; end: string; wrapup: string | null }>();
+  for (const r of rows) {
+    const at = r.at.toISOString();
+    const span = spans.get(r.id);
+    if (span) {
+      span.end = at;
+      if (r.type === "target.wrapup") span.wrapup ??= at;
+    } else if (r.type === "target.started") spans.set(r.id, { kind: r.kind, start: at, end: at, wrapup: null });
+  }
+  return [...spans.values()];
+}
+
 // ---- commands --------------------------------------------------------------------------------
 
 export async function enqueueCommand(

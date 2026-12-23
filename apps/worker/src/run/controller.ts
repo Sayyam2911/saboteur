@@ -572,19 +572,15 @@ async function workNight(deps: RunDeps, runId: string, recorder: Recorder, spend
   };
   const pulls = plans.filter((p) => p.kind === "pr");
   const mains = plans.filter((p) => p.kind === "main");
+  // The pull requests share the slots and are finished, comments included, before main starts: someone
+  // is waiting to merge them, and main can use every slot for the rest of the night.
   if (slots) {
-    // The pull requests ask for their slots first. Main starts with the first slot they leave, while
-    // the rest of them, their reviews and their comments go on.
-    const first = pulls.map((p) => work(p));
-    const rest = mains.map(async (p) => {
-      if (!FINISHED_TARGET.includes((await Q.listTargets(db, runId)).find((t) => t.id === p.id)?.status ?? "")) await slots.use(async () => {});
-      await work(p);
-    });
-    const crashed = (await Promise.allSettled([...first, ...rest])).find((r) => r.status === "rejected");
+    const crashed = (await Promise.allSettled(pulls.map((p) => work(p)))).find((r) => r.status === "rejected");
     if (crashed) throw crashed.reason;
   } else {
-    for (const plan of [...pulls, ...mains]) await work(plan);
+    for (const plan of pulls) await work(plan);
   }
+  for (const plan of mains) await work(plan);
 
   const status = await finalStatus(deps, runId);
   // The status comes last: a run counts as open until its report and its closing line are saved, so

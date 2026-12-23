@@ -310,25 +310,17 @@ describe("executeRun", () => {
     expect(comment?.lastRunHeadSha).toBe("");
   });
 
-  it("starts main while a pull request is still being reviewed", async () => {
-    const inner = new FixtureAi([WRITER, REVIEWER, REPORTER]);
-    let mainWorked = () => {};
-    const main = new Promise<void>((resolve) => (mainWorked = resolve));
-    let writers = 0;
-    const ai: AiClient = {
-      run: async (r) => {
-        if (r.role === "pr_reviewer") await main; // never ends if main waits for the review
-        if (r.role === "file_writer" && ++writers === 2) mainWorked();
-        return inner.run(r);
-      },
-    };
+  it("starts main only when the pull requests are finished, reviews and comments included", async () => {
+    const ai = new FixtureAi([WRITER, REVIEWER, REPORTER]);
     const w = (world = await makeWorld(ai));
     w.deps.parallelFiles = 2;
     await openPr(w);
     const runId = await w.newRun();
     expect(await executeRun(w.deps, runId)).toBe("complete");
     expect((await Q.listTargets(w.deps.db, runId)).map((t) => t.status)).toEqual(["pushed", "pushed"]);
-    expect(inner.calls.map((c) => c.role)).toEqual(["file_writer", "file_writer", "pr_reviewer", "reporter"]);
+    expect(ai.calls.map((c) => c.role)).toEqual(["file_writer", "pr_reviewer", "file_writer", "reporter"]);
+    const types = await events(w, runId);
+    expect(types.indexOf("comment.done")).toBeLessThan(types.lastIndexOf("target.started"));
   });
 
   it("resumes after a crash: finished work replays, nothing is pushed or opened twice", async () => {

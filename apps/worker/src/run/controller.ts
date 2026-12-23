@@ -408,9 +408,9 @@ async function reviewTarget(deps: RunDeps, runId: string, plan: TargetPlan, nigh
   return { skipped: false, suspicions: res.suspicions, proven: res.proven };
 }
 
-/** The head this night has dealt with. One whose tests failed is looked at again next night. */
-function seenHead(row: { status: string; commitSha: string | null }, plan: TargetPlan): string {
-  return row.status === "baseline_failed" ? "" : (row.commitSha ?? plan.headSha);
+/** The head this night has dealt with. One it could not check in full is looked at again next night. */
+function seenHead(row: { status: string; commitSha: string | null }, plan: TargetPlan, unchecked: readonly string[]): string {
+  return row.status === "baseline_failed" || unchecked.length > 0 ? "" : (row.commitSha ?? plan.headSha);
 }
 
 async function commentOnPr(deps: RunDeps, runId: string, plan: TargetPlan, recorder: Recorder, rechecked: Rechecked[]) {
@@ -420,7 +420,7 @@ async function commentOnPr(deps: RunDeps, runId: string, plan: TargetPlan, recor
   if (row.status === "skipped") return { commented: false };
   const input = await collectPrCommentInput(deps.db, runId, plan.id, reportUrl(deps, runId));
   const body = renderPrComment({ ...input, rechecked });
-  await upsertSummaryComment({ db: deps.db, recorder, repositoryId: deps.repo.id, sleep: deps.sleep }, deps.gh, plan.prNumber, body, seenHead(row, plan));
+  await upsertSummaryComment({ db: deps.db, recorder, repositoryId: deps.repo.id, sleep: deps.sleep }, deps.gh, plan.prNumber, body, seenHead(row, plan, input.unchecked ?? []));
   return { commented: true };
 }
 

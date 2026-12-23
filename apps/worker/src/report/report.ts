@@ -230,6 +230,8 @@ export interface PrCommentInput {
   bugs: BugCard[];
   /** Why nothing was added, e.g. a failing baseline or a conflict. */
   skipped: string | null;
+  /** Changed files that could not be checked, e.g. because their tests timed out. */
+  unchecked?: string[];
   reportUrl: string | null;
   /** Saboteur's earlier tests in this PR that were re-checked, and what happened (docs/04 4.5). */
   rechecked?: { test: string; outcome: string }[];
@@ -255,6 +257,10 @@ export function renderPrComment(input: PrCommentInput): string {
     out.push("No new tests were added this time.", "");
   }
   if (input.skipped) out.push(`> Skipped: ${input.skipped}`, "");
+  if (input.unchecked?.length) {
+    const files = input.unchecked.map((f) => `\`${f}\``).join(", ");
+    out.push(`> Could not be checked this time: ${files}. Saboteur looks at this pull request again on its next run.`, "");
+  }
   if (input.rechecked?.length) {
     out.push("Earlier Saboteur tests in this PR, re-checked after new commits:", "");
     for (const r of input.rechecked) out.push(`- ${r.test}: ${r.outcome}`);
@@ -273,6 +279,11 @@ export function renderPrComment(input: PrCommentInput): string {
   }
   if (input.reportUrl) out.push(`[Full report](${input.reportUrl})`);
   return out.join("\n").trimEnd();
+}
+
+async function uncheckedFiles(db: Q.Db, runId: string, targetId: string): Promise<string[]> {
+  const failed = (await Q.listEvents(db, runId)).filter((e) => e.type === "scan.failed").map((e) => e.payload as { targetId?: string; file?: string });
+  return [...new Set(failed.filter((p) => p.targetId === targetId).map((p) => p.file ?? ""))];
 }
 
 /** Gather what the summary comment says about one PR target from the database. */
@@ -301,6 +312,7 @@ export async function collectPrCommentInput(
     commitSha: target?.commitSha ?? null,
     bugs: report.bugs.filter((b) => b.prNumber === target?.prNumber),
     skipped: target?.skipReason ?? null,
+    unchecked: await uncheckedFiles(db, runId, targetId),
     reportUrl,
   };
 }

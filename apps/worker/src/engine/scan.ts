@@ -299,7 +299,7 @@ const resultOfAi = (bugs: RealisticBug[]): PassResult => ({ bugs, choose: (misse
 
 /** One awkward file must not cost the others their turn: it is left out, and the log says why. */
 const leaveOut = (ctx: TargetContext, file: string, error: unknown) =>
-  ctx.recorder.event("scan.failed", { file, error: (error as Error).message.slice(-600) });
+  ctx.recorder.event("scan.failed", { targetId: ctx.targetId, file, error: (error as Error).message.slice(-600) });
 
 /** The AI invents the bugs of several files at once; then the project's tests see them one by one. */
 async function plantByAi(ctx: TargetContext, batch: readonly Todo[]): Promise<Map<string, PassResult>> {

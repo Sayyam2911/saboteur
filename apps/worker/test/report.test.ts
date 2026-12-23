@@ -137,4 +137,13 @@ describe("rendering", () => {
     expect(renderPrComment({ ...base, planted: { total: 4, caught: 1 } })).toContain("The existing tests caught **1**.");
     expect(renderPrComment(base)).not.toContain("Planted");
   });
+
+  it("names the changed files of this pull request that could not be checked", async () => {
+    const f = (fx = await makeFixture(new FixtureAi([]), { seedJob: false }));
+    await f.ctx.recorder.event("scan.failed", { targetId: f.ctx.targetId, file: "src/a.ts", error: "timed out" });
+    await f.ctx.recorder.event("scan.failed", { targetId: "another", file: "src/b.ts", error: "timed out" });
+    const body = renderPrComment(await collectPrCommentInput(f.ctx.db, f.ctx.runId, f.ctx.targetId, null));
+    expect(body).toContain("Could not be checked this time: `src/a.ts`.");
+    expect(body).not.toContain("src/b.ts");
+  });
 });

@@ -126,6 +126,19 @@ describe("rendering", () => {
     expect(body).toContain("old test: still passes");
   });
 
+  it("puts a reviewer's proven finding on its pull request, although it has no job", async () => {
+    const { f, pr } = await seed();
+    const { db, runId } = f.ctx;
+    const merged = (await Q.listTests(db, { targetId: pr.id }))[0]!;
+    const proof = await Q.insertTest(db, { jobId: merged.jobId, serviceId: merged.serviceId, targetId: pr.id, name: "proof", code: "it('proof')", state: "proving" });
+    await Q.insertAnalysis(db, {
+      runId, source: "pr_reviewer", verdict: "likely_bug", summary: "The schema color is ignored", intentQuestion: "Should it show?",
+      reasoning: "it reads the table color", lines: [], suggestedFix: "", provingTestId: proof.id,
+    });
+    expect((await collectPrCommentInput(db, runId, pr.id, null)).bugs.map((b) => b.summary)).toEqual(["The schema color is ignored"]);
+    expect((await buildReport(db, runId)).prs[0]?.realBugs).toBe(1);
+  });
+
   it("says why nothing was added", () => {
     const body = renderPrComment({ added: [], commitSha: null, bugs: [], skipped: "the existing tests fail", reportUrl: null });
     expect(body).toContain("No new tests were added this time.");

@@ -61,11 +61,13 @@ export async function buildReport(db: Q.Db, runId: string, ending: { status?: st
   }));
 
   const jobTarget = new Map(jobRows.map((j) => [j.job.id, j.target]));
-  const testById = new Map(testRows.map((t) => [t.test.id, t.test]));
+  const testById = new Map(testRows.map((t) => [t.test.id, t]));
   const bugs: BugCard[] = analyses
     .filter((a) => a.verdict !== "bad_test")
     .map((a) => {
-      const target = a.jobId ? jobTarget.get(a.jobId) : undefined;
+      const proof = a.provingTestId ? testById.get(a.provingTestId) : undefined;
+      // A reviewer's finding has no job of its own; its proving test knows the pull request.
+      const target = (a.jobId ? jobTarget.get(a.jobId) : undefined) ?? proof?.target;
       return {
         analysisId: a.id,
         source: target?.kind === "pr" ? "pr" : "main",
@@ -76,7 +78,7 @@ export async function buildReport(db: Q.Db, runId: string, ending: { status?: st
         reasoning: a.reasoning,
         suggestedFix: a.suggestedFix,
         lines: a.lines,
-        provingTest: a.provingTestId ? (testById.get(a.provingTestId)?.code ?? null) : null,
+        provingTest: proof?.test.code ?? null,
         dismissed: a.dismissed,
       };
     });

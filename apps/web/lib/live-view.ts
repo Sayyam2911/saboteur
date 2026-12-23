@@ -68,8 +68,40 @@ const str = (p: unknown, k: string): string => {
 };
 const file = (p: string) => p.split("/").pop() ?? p;
 
+interface EventLine {
+  text: string;
+  tone: "plain" | "good" | "bad";
+}
+
+/** The steps between the big moments, worded so that a quiet result doesn't read like a failure. */
+const STEP_LINES: Record<string, (payload: unknown) => EventLine> = {
+  "target.started": (p) => {
+    if (str(p, "kind") !== "pr") return { text: "Started on main.", tone: "plain" };
+    const pr = str(p, "pr");
+    return { text: pr ? `Started on pull request #${pr}.` : "Started on a pull request.", tone: "plain" };
+  },
+  "target.skipped": (p) => ({ text: `Skipped: ${str(p, "reason")}.`, tone: "plain" }),
+  "target.failed": () => ({ text: "Something went wrong with this target.", tone: "bad" }),
+  "pulls.unchanged": (p) => {
+    const prs = (p as { prs?: number[] } | null)?.prs ?? [];
+    return { text: `Left out, no new commits since last time: pull request #${prs.join(", #")}.`, tone: "plain" };
+  },
+  "baseline.retry": () => ({ text: "Your own tests failed. Running them once more to be sure.", tone: "plain" }),
+  "recheck.failed": (p) => ({ text: `A test from an earlier night no longer passes: "${str(p, "test")}".`, tone: "bad" }),
+  "lanes.ready": () => ({ text: "Ready to work on files side by side.", tone: "plain" }),
+  "jobs.recovered": () => ({ text: "Took back the work that was cut off.", tone: "good" }),
+  "job.interrupted": () => ({ text: "Put a bug back for later.", tone: "plain" }),
+  "infra.retry": () => ({ text: "A connection failed. Trying again.", tone: "plain" }),
+  "test.dropped": () => ({ text: "Left out a new test that SonarQube kept flagging.", tone: "plain" }),
+  "push.skipped": () => ({ text: "No new tests to add here, so nothing was pushed.", tone: "plain" }),
+  "push.retry": () => ({ text: "Could not reach GitHub. Trying again.", tone: "plain" }),
+  "push.conflict": () => ({ text: "The branch changed in the meantime, so the new tests were not pushed.", tone: "bad" }),
+};
+
 /** One line per journal event. Unknown events still show, by their type. */
-export function describeEvent(type: string, payload: unknown): { text: string; tone: "plain" | "good" | "bad" } {
+export function describeEvent(type: string, payload: unknown): EventLine {
+  const step = STEP_LINES[type];
+  if (step) return step(payload);
   switch (type) {
     case "run.started":
       return { text: "The night begins.", tone: "plain" };
@@ -79,8 +111,6 @@ export function describeEvent(type: string, payload: unknown): { text: string; t
       return { text: "Worker stopped. It carries on when it starts again.", tone: "bad" };
     case "run.planned":
       return { text: "Planned the night's targets.", tone: "plain" };
-    case "target.started":
-      return { text: str(payload, "kind") === "pr" ? "Started on a pull request." : "Started on main.", tone: "plain" };
     case "baseline.passed":
       return { text: "Your own tests pass. Safe to start planting.", tone: "good" };
     case "baseline.failed":

@@ -24,6 +24,9 @@ describe("live view", () => {
   it("puts journal events into words, and still shows events it does not know", () => {
     expect(describeEvent("try.judged", { tryNo: 2, accepted: false, reason: "passes_with_bug" })).toEqual({ text: "Try 2 rejected: passes with bug.", tone: "bad" });
     expect(describeEvent("test.accepted", { name: "allows equal refund" }).tone).toBe("good");
+    expect(describeEvent("push.skipped", { reason: "no merged tests" }).text).toBe("No new tests to add here, so nothing was pushed.");
+    expect(describeEvent("target.started", { kind: "pr", pr: 7 }).text).toBe("Started on pull request #7.");
+    expect(describeEvent("target.started", { kind: "pr" }).text).toBe("Started on a pull request.");
     expect(describeEvent("something.new", {}).text).toBe("something new");
   });
 });

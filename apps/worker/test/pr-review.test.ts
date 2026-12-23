@@ -145,6 +145,29 @@ describe("recheckEarlierTests", () => {
     expect(a?.provingTestId).toBeTruthy();
   });
 
+  it("deletes a test file that has no tests left, so the project's own run does not fail on it", async () => {
+    const outdated = { ...ANALYST, output: { ...(ANALYST.output as object), verdict: "bad_test" } };
+    const f = await setup(new FixtureAi([outdated, outdated]));
+    await seedEarlier(f);
+    f.exec.script = () => 1;
+    await recheckEarlierTests(f.ctx);
+    await expect(readFile(join(f.root, SPEC), "utf8")).rejects.toThrow("ENOENT");
+    expect(await states(f)).toEqual([["old boundary test", "dropped"], ["kept test", "dropped"]]);
+  });
+
+  it("leaves a test alone when the test runner itself could not start", async () => {
+    const ai = new FixtureAi([]);
+    const f = await setup(ai);
+    await seedEarlier(f);
+    const before = await readFile(join(f.root, SPEC), "utf8");
+    f.exec.exec = async () => ({ code: 127, stdout: "", stderr: "sh: 1: vitest: not found", timedOut: false });
+    const out = await recheckEarlierTests(f.ctx);
+    expect(out.map((r) => r.outcome)).toEqual(Array(2).fill("could not be run this time; left as it is"));
+    expect(await readFile(join(f.root, SPEC), "utf8")).toBe(before);
+    expect(await states(f)).toEqual([["old boundary test", "merged"], ["kept test", "merged"]]);
+    expect(ai.calls).toHaveLength(0);
+  });
+
   it("notes a test the author deleted, without calling Tirion", async () => {
     const ai = new FixtureAi([]);
     const f = await setup(ai);

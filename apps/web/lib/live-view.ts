@@ -88,6 +88,7 @@ const STEP_LINES: Record<string, (payload: unknown) => EventLine> = {
   },
   "baseline.retry": () => ({ text: "Your own tests failed. Running them once more to be sure.", tone: "plain" }),
   "recheck.failed": (p) => ({ text: `A test from an earlier night no longer passes: "${str(p, "test")}".`, tone: "bad" }),
+  "recheck.skipped": (p) => ({ text: `Could not run a test from an earlier night, so it stays as it is: "${str(p, "test")}".`, tone: "plain" }),
   "lanes.ready": () => ({ text: "Ready to work on files side by side.", tone: "plain" }),
   "jobs.recovered": () => ({ text: "Took back the work that was cut off.", tone: "good" }),
   "job.interrupted": () => ({ text: "Put a bug back for later.", tone: "plain" }),

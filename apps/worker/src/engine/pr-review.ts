@@ -24,8 +24,18 @@ const NOT_A_FAILURE = /SyntaxError|Cannot find module|Failed to resolve import|T
 
 const failureText = (r: { stdout: string; stderr: string }) => [r.stderr, r.stdout].filter((s) => s.trim()).join("\n");
 
-async function stageFile(ctx: TargetContext, rel: string, content: string): Promise<void> {
-  await writeWorkbench(ctx.root, rel, content);
+/** Vitest and Jest both print `FAIL <file>` for a test that ran and failed; without it the runner itself broke. */
+const TEST_RAN_AND_FAILED = /\bFAIL\b/;
+
+/** Take one test out of its file. A file left without tests goes too: runners count an empty one as a failure. */
+async function stageWithoutTest(ctx: TargetContext, rel: string, content: string, testName: string): Promise<void> {
+  const next = removeTestFromSource(rel, content, testName);
+  if (testsOf(rel, next).length === 0) {
+    await ctx.git.run(`rm -q -f --ignore-unmatch -- ${shQuote(rel)}`);
+    await rm(join(ctx.root, rel), { force: true });
+    return;
+  }
+  await writeWorkbench(ctx.root, rel, next);
   await ctx.git.add([rel]);
 }
 
@@ -34,6 +44,7 @@ async function stageFile(ctx: TargetContext, rel: string, content: string): Prom
  * A test that now fails goes to the Bug Analyst. Either way it is taken out of the real test file
  * (staged for the one commit), so the baseline can run: an out-of-date test is dropped and the
  * changed lines are scanned fresh; a test that exposes a bug is kept in the database as proof.
+ * A test that could not be run at all proves nothing, so it stays where it is.
  */
 export async function recheckEarlierTests(ctx: TargetContext): Promise<Rechecked[]> {
   const { db, recorder } = ctx;
@@ -58,6 +69,11 @@ export async function recheckEarlierTests(ctx: TargetContext): Promise<Rechecked
       continue;
     }
     const errorOutput = trimOutput(failureText(run));
+    if (run.timedOut || !TEST_RAN_AND_FAILED.test(failureText(run))) {
+      await recorder.event("recheck.skipped", { test: test.name, error: errorOutput });
+      out.push({ test: test.name, outcome: "could not be run this time; left as it is" });
+      continue;
+    }
     const source = await readIfExists(join(ctx.root, service.path));
     const analyst = await retryInfra(ctx, "bug_analyst", () =>
       ctx.ai.run({
@@ -76,7 +92,7 @@ export async function recheckEarlierTests(ctx: TargetContext): Promise<Rechecked
       }),
     );
     const a = analyst.output as unknown as BugAnalystResult;
-    await stageFile(ctx, file, removeTestFromSource(file, content, test.name));
+    await stageWithoutTest(ctx, file, content, test.name);
     if (a.verdict === "bad_test") {
       await Q.updateTest(db, test.id, { state: "dropped" });
       out.push({ test: test.name, outcome: "out of date after the new commits; removed, and the changed lines are tested again" });

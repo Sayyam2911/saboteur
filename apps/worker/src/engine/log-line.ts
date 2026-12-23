@@ -138,6 +138,7 @@ const EVENTS: Record<string, readonly [who: string, describe: Describe]> = {
   "sonar.final_skipped": ["sonarqube", (p) => `Final check skipped${because(p)}`],
   "test.dropped": ["sonarqube", (p) => `Dropped the test "${text(p, "test")}" of ${text(p, "service")}: it kept failing the check`],
   "test.unmerged": ["sonarqube", (p) => `Took the test "${text(p, "test")}" back out of ${text(p, "file")}${because(p)}`],
+  "recheck.skipped": ["tests", (p) => `An earlier Saboteur test could not be run, so it stays as it is: "${text(p, "test")}"`],
   "recheck.failed": ["tests", (p) => `An earlier Saboteur test now fails: "${text(p, "test")}" (${words(text(p, "verdict"))})`],
   "review.started": ["pr-reviewer", (p) => `Reviewing PR #${text(p, "pr")}`],
   "review.done": ["pr-reviewer", (p) => `Reviewed PR #${text(p, "pr")}: ${count(num(p, "suspicions"), "suspicion")}, ${num(p, "proven")} proven by a test`],

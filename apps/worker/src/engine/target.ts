@@ -70,7 +70,7 @@ export async function runTarget(ctx: TargetContext, options: TargetOptions): Pro
   if (row && FINISHED_TARGET.includes(row.status)) {
     throw new Error(`target ${ctx.targetId} is already ${row.status}`);
   }
-  await recorder.event("target.started", { targetId: ctx.targetId, kind: ctx.targetKind });
+  await recorder.event("target.started", { targetId: ctx.targetId, kind: ctx.targetKind, pr: ctx.prNumber ?? null });
 
   await prepareCheckout(ctx);
 

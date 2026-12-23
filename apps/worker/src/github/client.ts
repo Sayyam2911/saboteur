@@ -60,6 +60,14 @@ export function retryDelayMs(headers: Headers, attempt: number, nowMs: number): 
   return Math.min(2000 * 2 ** attempt, 120_000);
 }
 
+/** GitHub refuses a longer pull request description or comment. */
+export const MAX_BODY_LENGTH = 65_536;
+
+const CUT = "\n\n_Cut here: GitHub allows no longer text._";
+
+/** The last guard, so a long text costs its own end and never the pull request or the comment. */
+export const fitBody = (body: string) => (body.length <= MAX_BODY_LENGTH ? body : body.slice(0, MAX_BODY_LENGTH - CUT.length) + CUT);
+
 /** GitHub's REST API with backoff on 403/429 (honouring Retry-After) and 5xx (docs/08-github.md). */
 export class GitHubRest implements GitHub {
   private readonly o: GitHubRestOptions;
@@ -155,7 +163,7 @@ export class GitHubRest implements GitHub {
   }
 
   async createPull(input: { title: string; head: string; base: string; body: string }) {
-    const res = await this.request("POST", `${this.repoPath()}/pulls`, { ...input, draft: false });
+    const res = await this.request("POST", `${this.repoPath()}/pulls`, { ...input, body: fitBody(input.body), draft: false });
     const p = (await res.json()) as { number: number; html_url: string };
     return { number: p.number, url: p.html_url };
   }
@@ -165,11 +173,11 @@ export class GitHubRest implements GitHub {
   }
 
   async createComment(number: number, body: string): Promise<number> {
-    const res = await this.request("POST", `${this.repoPath()}/issues/${number}/comments`, { body });
+    const res = await this.request("POST", `${this.repoPath()}/issues/${number}/comments`, { body: fitBody(body) });
     return ((await res.json()) as { id: number }).id;
   }
 
   async updateComment(commentId: number, body: string): Promise<void> {
-    await this.request("PATCH", `${this.repoPath()}/issues/comments/${commentId}`, { body });
+    await this.request("PATCH", `${this.repoPath()}/issues/comments/${commentId}`, { body: fitBody(body) });
   }
 }

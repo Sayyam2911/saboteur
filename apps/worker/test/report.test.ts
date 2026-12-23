@@ -108,6 +108,19 @@ describe("rendering", () => {
     expect(body).toContain("[Full report](https://saboteur.test/runs/1)");
   });
 
+  it("keeps the main PR description within GitHub's limit after a night with hundreds of tests", async () => {
+    const { f } = await seed();
+    const report = await buildReport(f.ctx.db, f.ctx.runId);
+    const tile = report.services.find((s) => s.target === "main" && s.tests.some((t) => t.state === "merged"))!;
+    const merged = tile.tests.find((t) => t.state === "merged")!;
+    const tests = Array.from({ length: 5 }, (_, n) => ({ ...merged, name: `test ${n}`, catches: "a bug ".repeat(40) }));
+    const services = Array.from({ length: 100 }, (_, n) => ({ ...tile, path: `src/file-${n}.ts`, tests }));
+    const body = renderMainPrBody({ ...report, services }, "https://saboteur.test/runs/1");
+    expect(body.length).toBeLessThanOrEqual(65_536);
+    expect(body).toContain("- `src/file-99.ts`: 5");
+    expect(body).toContain("[Full report](https://saboteur.test/runs/1)");
+  });
+
   it("writes one PR comment with a marker, the commit, collapsed reasoning and the proving test", async () => {
     const { f, pr } = await seed();
     const input = await collectPrCommentInput(f.ctx.db, f.ctx.runId, pr.id, "https://saboteur.test/runs/1");

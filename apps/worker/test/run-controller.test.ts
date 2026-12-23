@@ -436,6 +436,20 @@ describe("executeRun", () => {
     expect(w.gh.pulls).toHaveLength(1);
   });
 
+  it("still opens main's pull request on the next try when the tests were pushed but the PR was refused", async () => {
+    const w = (world = await makeWorld(new FixtureAi([WRITER, REPORTER])));
+    let refusals = 4; // every retry of the first try
+    const create = w.gh.createPull.bind(w.gh);
+    w.gh.createPull = async (i) => {
+      if (refusals-- > 0) throw new Error("422");
+      return create(i);
+    };
+    const runId = await w.newRun();
+    expect(await executeRun(w.deps, runId)).toBe("complete");
+    expect(w.gh.pulls).toHaveLength(1);
+    expect((await Q.listTargets(w.deps.db, runId))[0]?.prUrl).toBe(w.gh.pulls[0]?.url);
+  });
+
   it("lets a failing main go once the night is over", async () => {
     const ai: AiClient = { run: async () => Promise.reject(new AiInfraError("no key", false)) };
     const w = (world = await makeWorld(ai));

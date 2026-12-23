@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GitHubRest, retryDelayMs } from "../src/github/client.ts";
+import { GitHubRest, MAX_BODY_LENGTH, fitBody, retryDelayMs } from "../src/github/client.ts";
 import { fixedToken } from "../src/github/sign-in.ts";
 
 const h = (o: Record<string, string>) => new Headers(o);
@@ -22,6 +22,13 @@ describe("retryDelayMs", () => {
 });
 
 describe("GitHubRest", () => {
+  it("cuts a text GitHub would refuse, and leaves any other as it is", () => {
+    expect(fitBody("short")).toBe("short");
+    const cut = fitBody("x".repeat(MAX_BODY_LENGTH + 1));
+    expect(cut).toHaveLength(MAX_BODY_LENGTH);
+    expect(cut).toContain("Cut here");
+  });
+
   it("retries a request that timed out, then succeeds", async () => {
     let calls = 0;
     const fetchFn = (async (_url: string, init?: RequestInit) => {

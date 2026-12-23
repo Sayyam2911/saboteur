@@ -391,7 +391,9 @@ async function workTarget(deps: RunDeps, runId: string, plan: TargetPlan, night:
       hostGit: checkout.hostGit,
       authorEmail: deps.authorEmail,
       kind: plan.kind,
-      startSha: await ctx.git.head(),
+      // Main starts at its planned commit even when an earlier try already committed on top of it:
+      // that commit may still need its pull request.
+      startSha: plan.kind === "main" ? plan.headSha : await ctx.git.head(),
       baseBranch: plan.baseRef,
       headBranch: plan.kind === "pr" ? plan.headRef : undefined,
       date,

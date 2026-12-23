@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import * as Q from "@saboteur/db";
 import { FixtureAi } from "../src/ai/fake.ts";
 import { matchIssuesToTests, sonarCheckServices } from "../src/engine/sonar-check.ts";
-import { NoSonar, SonarCloudClient, parseIssues, parseReportTask, type SonarClient, type SonarIssue } from "../src/sonar/client.ts";
+import { NoSonar, SonarCloudClient, keyBatches, parseIssues, parseReportTask, type SonarClient, type SonarIssue } from "../src/sonar/client.ts";
 import { GOOD_TEST, WORKBENCH, makeFixture, type Fixture } from "./helpers.ts";
 
 const NAME = "allows a refund equal to the payment";
@@ -76,6 +76,14 @@ describe("matching and parsing", () => {
     expect(parseReportTask("projectKey=p\nceTaskId=AX1\nceTaskUrl=https://x/api/ce/task?id=AX1\n")).toMatchObject({ ceTaskId: "AX1" });
     const issues = parseIssues({ issues: [{ component: "p:src/a.test.ts", line: 4, rule: "r", severity: "MAJOR", message: "m" }] }, "p");
     expect(issues.get("src/a.test.ts")).toEqual([{ line: 4, rule: "r", severity: "MAJOR", message: "m" }]);
+  });
+
+  it("asks about a hundred files in several requests, none with an address too long for SonarQube", () => {
+    const keys = Array.from({ length: 100 }, (_, n) => `owner_repo:src/lib/data/import/file-${n}.test.ts`);
+    const batches = keyBatches(keys);
+    expect(batches.length).toBeGreaterThan(1);
+    expect(Math.max(...batches.map((b) => b.length))).toBeLessThanOrEqual(2_000);
+    expect(batches.flatMap((b) => decodeURIComponent(b).split(","))).toEqual(keys);
   });
 
   it("treats a server error as SonarQube being unavailable", async () => {

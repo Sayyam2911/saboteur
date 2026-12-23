@@ -74,6 +74,21 @@ export function parseIssues(json: unknown, projectKey: string): Map<string, Sona
   return out;
 }
 
+/** A night on main can touch a hundred files; SonarQube answers 414 when one address names them all. */
+const MAX_KEYS_LENGTH = 2_000;
+
+/** The encoded component keys, joined into as few lists as fit in an address. */
+export function keyBatches(keys: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const key of keys) {
+    const encoded = encodeURIComponent(key);
+    const last = out.at(-1);
+    if (last !== undefined && last.length + encoded.length + 3 <= MAX_KEYS_LENGTH) out[out.length - 1] = `${last}%2C${encoded}`;
+    else out.push(encoded);
+  }
+  return out;
+}
+
 export class SonarCloudClient implements SonarClient {
   private readonly o: SonarCloudOptions;
   /** Each analysis replaces the project's last one, so they take turns, results included. */
@@ -136,9 +151,11 @@ export class SonarCloudClient implements SonarClient {
       if (Date.now() > deadline) throw new SonarUnavailable("SonarQube analysis timed out");
       await sleep(this.o.pollIntervalMs ?? 5_000);
     }
-    const components = files.map((f) => `${projectKey}:${f}`).join(",");
-    const json = await this.api(`/api/issues/search?componentKeys=${encodeURIComponent(components)}&resolved=false&ps=500`);
-    const found = parseIssues(json, projectKey);
+    const found = new Map<string, SonarIssue[]>();
+    for (const keys of keyBatches(files.map((f) => `${projectKey}:${f}`))) {
+      const json = await this.api(`/api/issues/search?componentKeys=${keys}&resolved=false&ps=500`);
+      for (const [file, issues] of parseIssues(json, projectKey)) found.set(file, issues);
+    }
     for (const f of files) if (!found.has(f)) found.set(f, []);
     return found;
   }

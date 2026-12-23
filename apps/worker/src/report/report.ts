@@ -1,5 +1,6 @@
 import * as Q from "@saboteur/db";
 import type { Attention, BugCard, JsonValue, PrChip, Report, ServiceTile } from "@saboteur/shared";
+import { MAX_BODY_LENGTH } from "../github/client.ts";
 import { describeBug } from "../mutants/realistic.ts";
 
 // The morning report (docs/07-report-and-dashboard.md 7.1). Every number comes straight from the
@@ -198,6 +199,12 @@ function skippedLine(r: Report): string {
 
 /** The compact version of the headline and tiles for the main PR description (docs/07 7.1). */
 export function renderMainPrBody(r: Report, reportUrl: string | null, sonarGate: string | null = null): string {
+  const full = mainPrBody(r, reportUrl, sonarGate, true);
+  return full.length <= MAX_BODY_LENGTH ? full : mainPrBody(r, reportUrl, sonarGate, false);
+}
+
+/** `everyTest`: name each test under its file. Without it, each file only says how many it got. */
+function mainPrBody(r: Report, reportUrl: string | null, sonarGate: string | null, everyTest: boolean): string {
   const lines = [
     "## Saboteur: stronger tests",
     "",
@@ -211,9 +218,11 @@ export function renderMainPrBody(r: Report, reportUrl: string | null, sonarGate:
   const main = r.services.filter((s) => s.target === "main" && s.tests.some((t) => t.state === "merged"));
   if (main.length) {
     lines.push("### New tests", "");
+    if (!everyTest) lines.push("There are too many to list here. The commit message says what each one catches.", "");
     for (const s of main) {
-      lines.push(`- \`${s.path}\``);
-      for (const t of s.tests.filter((x) => x.state === "merged")) lines.push(`  - ${t.name}: catches ${t.catches}`);
+      const merged = s.tests.filter((t) => t.state === "merged");
+      lines.push(everyTest ? `- \`${s.path}\`` : `- \`${s.path}\`: ${merged.length}`);
+      if (everyTest) for (const t of merged) lines.push(`  - ${t.name}: catches ${t.catches}`);
     }
     lines.push("");
   }

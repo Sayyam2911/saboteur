@@ -295,6 +295,21 @@ describe("executeRun", () => {
     expect((await Q.listEvents(w.deps.db, second)).find((e) => e.type === "pulls.unchanged")?.payload).toEqual({ prs: [pr.number] });
   });
 
+  it("looks at a pull request again when its tests could not run, and does not call the night complete", async () => {
+    const w = (world = await makeWorld(new FixtureAi([REPORTER])));
+    await openPr(w);
+    const open = w.env.open.bind(w.env);
+    w.env.open = async (input) => {
+      const checkout = await open(input);
+      (checkout.executor as SimExecutor).script = () => 1;
+      return checkout;
+    };
+    const runId = await w.newRun();
+    expect(await executeRun(w.deps, runId)).toBe("failed");
+    const [comment] = await w.deps.db.select().from(Q.schema.prComments);
+    expect(comment?.lastRunHeadSha).toBe("");
+  });
+
   it("starts main while a pull request is still being reviewed", async () => {
     const inner = new FixtureAi([WRITER, REVIEWER, REPORTER]);
     let mainWorked = () => {};

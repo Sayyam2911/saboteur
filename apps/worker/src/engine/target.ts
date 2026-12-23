@@ -1,7 +1,7 @@
 import * as Q from "@saboteur/db";
 import { restoreLockfiles } from "../git/git.ts";
 import type { SonarClient } from "../sonar/client.ts";
-import type { TargetContext } from "./context.ts";
+import { runSuite, type TargetContext } from "./context.ts";
 import { mergeTarget, type MergeOutcome } from "./merge.ts";
 import { publishTarget, type PublishInput, type PublishResult } from "./publish.ts";
 import { recoverInterruptedWork, runRounds, updateCatchRates } from "./rounds.ts";
@@ -52,11 +52,16 @@ export async function runTarget(ctx: TargetContext, options: TargetOptions): Pro
 
   await prepareCheckout(ctx);
 
-  const baseline = await ctx.executor.exec(ctx.testCommand, { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+  let baseline = await runSuite(ctx);
+  if (baseline.code !== 0) {
+    // Tests that time out on a busy machine pass on a second try; broken ones fail again.
+    await recorder.event("baseline.retry", { targetId: ctx.targetId });
+    baseline = await runSuite(ctx);
+  }
   if (baseline.code !== 0) {
     const reason = "the existing tests fail before Saboteur changed anything";
     await Q.updateTarget(db, ctx.targetId, { status: "baseline_failed", skipReason: reason });
-    await recorder.event("baseline.failed", { targetId: ctx.targetId, output: (baseline.stderr || baseline.stdout).slice(-600) });
+    await recorder.event("baseline.failed", { targetId: ctx.targetId, output: (baseline.stderr || baseline.stdout).slice(-3000) });
     return { status: "baseline_failed", reason };
   }
   await recorder.event("baseline.passed", { targetId: ctx.targetId });

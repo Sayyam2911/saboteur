@@ -43,6 +43,17 @@ export interface TargetContext {
   openLanes?(): Promise<TargetContext[]>;
   /** Wait for a free slot before working a file. Without it, a lane works whenever it can. */
   inTurn?(fn: () => Promise<void>): Promise<void>;
+  /**
+   * Run the project's whole test suite when no other target of the night is running it: several at
+   * once starve each other until tests time out. Without it, it runs straight away.
+   */
+  inSuite?<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+/** The project's whole test suite, in turn with the other targets of the night. */
+export function runSuite(ctx: TargetContext): ReturnType<Executor["exec"]> {
+  const run = () => ctx.executor.exec(ctx.testCommand, { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+  return ctx.inSuite ? ctx.inSuite(run) : run();
 }
 
 /** Thrown to unwind out of the engine when `shouldStop()` turns true in the middle of a wait. */

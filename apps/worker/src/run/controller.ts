@@ -275,6 +275,8 @@ interface Night {
   spending: Spending;
   /** What the pull requests and main's lanes share. Null when only one thing runs at a time. */
   slots: Slots | null;
+  /** One whole test suite at a time, across all targets. */
+  suites: Slots;
   shouldStop(): boolean;
 }
 
@@ -299,6 +301,7 @@ async function openCtx(deps: RunDeps, runId: string, plan: TargetPlan, checkout:
     testCommand: await resolveTestCommand(checkout.root, settings),
     dependencies: await loadDependencies(checkout.root),
     shouldStop,
+    inSuite: (fn) => night.suites.use(fn),
     sleep: deps.sleep,
     aiTimeoutSec: deps.aiTimeoutSec,
     testTimeoutMs: deps.testTimeoutMs,
@@ -405,6 +408,11 @@ async function reviewTarget(deps: RunDeps, runId: string, plan: TargetPlan, nigh
   return { skipped: false, suspicions: res.suspicions, proven: res.proven };
 }
 
+/** The head this night has dealt with. One whose tests failed is looked at again next night. */
+function seenHead(row: { status: string; commitSha: string | null }, plan: TargetPlan): string {
+  return row.status === "baseline_failed" ? "" : (row.commitSha ?? plan.headSha);
+}
+
 async function commentOnPr(deps: RunDeps, runId: string, plan: TargetPlan, recorder: Recorder, rechecked: Rechecked[]) {
   if (plan.fork || plan.skip || !plan.prNumber) return { commented: false };
   const row = (await Q.listTargets(deps.db, runId)).find((t) => t.id === plan.id);
@@ -412,7 +420,7 @@ async function commentOnPr(deps: RunDeps, runId: string, plan: TargetPlan, recor
   if (row.status === "skipped") return { commented: false };
   const input = await collectPrCommentInput(deps.db, runId, plan.id, reportUrl(deps, runId));
   const body = renderPrComment({ ...input, rechecked });
-  await upsertSummaryComment({ db: deps.db, recorder, repositoryId: deps.repo.id, sleep: deps.sleep }, deps.gh, plan.prNumber, body, row.commitSha ?? plan.headSha);
+  await upsertSummaryComment({ db: deps.db, recorder, repositoryId: deps.repo.id, sleep: deps.sleep }, deps.gh, plan.prNumber, body, seenHead(row, plan));
   return { commented: true };
 }
 
@@ -480,7 +488,9 @@ async function finalStatus(deps: RunDeps, runId: string): Promise<RunStatus> {
   if (wrapped) return "partial";
   const worked = targets.filter((t) => t.skipReason !== "no new commits on the default branch since the last run");
   const errored = worked.filter((t) => t.skipReason?.startsWith("error:"));
-  if (worked.length > 0 && errored.length === worked.length) return "failed";
+  const untested = targets.filter((t) => t.status === "baseline_failed");
+  // A night in which nothing could be tested did not complete.
+  if (worked.length > 0 && errored.length + untested.length === worked.length) return "failed";
   return "complete";
 }
 
@@ -540,7 +550,7 @@ async function workNight(deps: RunDeps, runId: string, recorder: Recorder, spend
   };
   const shouldStop = () => deps.signals.stop || deps.now().getTime() >= wrapUpAt || overBudget();
   const slots = deps.parallelFiles > 1 ? new Slots(deps.parallelFiles) : null;
-  const night: Night = { recorder, spending, slots, shouldStop };
+  const night: Night = { recorder, spending, slots, suites: new Slots(1), shouldStop };
 
   const prepare = await runPhase(deps, runId, "prepare", [
     { stepId: "plan", stepKind: "activity", input: { runId }, handler: async () => ({ result: json(await planTargets(deps, runId, recorder)) }) },

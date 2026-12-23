@@ -10,7 +10,7 @@ import { buildTestCommand, changedPaths, snapshotTree, type TreeSnapshot } from 
 import { testsOf } from "../judge/static.ts";
 import { PlantError, withPlantedMutant, type PlantSpec } from "../mutants/plant.ts";
 import { buildSourceMap, toOffset } from "../mutants/analyze.ts";
-import type { TargetContext } from "./context.ts";
+import { runSuite, type TargetContext } from "./context.ts";
 import { retryInfra } from "./job.ts";
 import { isWorkbenchFile, readIfExists, realTestFileFor, restoreWorkbench, writeWorkbench } from "./workbench.ts";
 
@@ -262,7 +262,7 @@ export async function mergeTarget(ctx: TargetContext, lanes: readonly TargetCont
   for (;;) {
     const merged = out.filter((m) => m.merged.length > 0);
     if (merged.length === 0) return out;
-    const suite = await ctx.executor.exec(ctx.testCommand, { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+    const suite = await runSuite(ctx);
     if (suite.code === 0) return out;
     const output = [suite.stderr, suite.stdout].join("\n");
     // Vitest may name passing files too, so each suspect also has to fail when run by itself.
@@ -275,7 +275,7 @@ export async function mergeTarget(ctx: TargetContext, lanes: readonly TargetCont
       removed++;
     }
     if (removed > 0) continue;
-    const again = await ctx.executor.exec(ctx.testCommand, { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+    const again = await runSuite(ctx);
     if (again.code === 0) return out; // the first failure was a fluke
     for (const m of merged) if (m.merged.length > 0) await takeOut(m, `the whole test suite fails: ${trimOutput(output, 600)}`);
   }

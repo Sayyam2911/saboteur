@@ -104,6 +104,7 @@ const EVENTS: Record<string, readonly [who: string, describe: Describe]> = {
   "target.wrapup": ["system", (p, n) => `Wrapping up ${targetName(p, n)}: no new work, merging what is accepted`],
   "target.done": ["system", (p, n) => `Finished ${targetName(p, n)} (${words(text(p, "publish"))})`],
   "baseline.passed": ["tests", (p, n) => `${targetName(p, n)}: the project's own tests pass`],
+  "baseline.retry": ["tests", (p, n) => `${targetName(p, n)}: the project's own tests failed, running them once more`],
   "baseline.failed": ["tests", (p, n) => `${targetName(p, n)}: the project's own tests fail before any change, leaving it alone`],
   "lanes.ready": ["system", (p) => `${count(num(p, "lanes"), "lane")} ready to work on files side by side`],
   "files.chosen": ["scanner", (p) => `Found ${count(num(p, "files"), "file")} with logic to check`],

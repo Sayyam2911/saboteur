@@ -160,6 +160,7 @@ describe("runTarget", () => {
     expect(ai.calls).toHaveLength(0);
     const [target] = await Q.listTargets(f.ctx.db, f.ctx.runId);
     expect(target?.status).toBe("baseline_failed");
+    expect((await Q.listEvents(f.ctx.db, f.ctx.runId)).map((e) => e.type)).toEqual(expect.arrayContaining(["baseline.retry", "baseline.failed"]));
     expect(target?.skipReason).toContain("fail");
   });
 

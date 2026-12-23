@@ -28,7 +28,12 @@ function BugChange({ original, replacement }: { original: string; replacement: s
       </>
     );
   return (
-    <div className="bug-diff" role="group" aria-label="The planted change" tabIndex={0}>
+    <div
+      className="bug-diff"
+      role="group"
+      aria-label="The planted change"
+      tabIndex={0} // NOSONAR S6845: the box scrolls (max-height, overflow: auto); focus is how keyboard users scroll it
+    >
       {lines.map((l, i) => (
         <div key={i} className={l.kind}>
           <span className="sign">{SIGN[l.kind]}</span>

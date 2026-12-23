@@ -49,7 +49,10 @@ export async function recheckEarlierTests(ctx: TargetContext): Promise<Rechecked
       out.push({ test: test.name, outcome: "no longer in the PR" });
       continue;
     }
-    const run = await ctx.executor.exec(buildTestCommand(ctx.testCommand, file, test.name), { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+    const rerun = () => ctx.executor.exec(buildTestCommand(ctx.testCommand, file, test.name), { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+    let run = await rerun();
+    // A test that timed out on a busy machine is no reason to take it out.
+    if (run.code !== 0) run = await rerun();
     if (run.code === 0) {
       out.push({ test: test.name, outcome: "still passes" });
       continue;

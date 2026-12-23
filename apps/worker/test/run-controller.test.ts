@@ -310,6 +310,35 @@ describe("executeRun", () => {
     expect(comment?.lastRunHeadSha).toBe("");
   });
 
+  it("runs its earlier tests again on a changed PR only after the dependencies are installed", async () => {
+    const ai = new FixtureAi([WRITER, REVIEWER, REPORTER]);
+    const w = (world = await makeWorld(ai));
+    const pr = await openPr(w);
+    await executeRun(w.deps, await w.newRun());
+
+    const author = await mkdtemp(join(tmpdir(), "sab-author-"));
+    await w.sh(`git clone -q -b feature "${w.remote}" .`, author);
+    await writeFile(join(author, "NOTES.md"), "more\n");
+    await w.sh('git add -A && git -c user.name=a -c user.email=a@a commit -q -m "more" && git push -q origin feature', author);
+    w.gh.open = [{ ...pr, headSha: await w.sh("git rev-parse HEAD", author) }];
+    const open = w.env.open.bind(w.env);
+    w.env.open = async (spec) => {
+      const checkout = await open(spec);
+      const exec = checkout.executor.exec.bind(checkout.executor);
+      let installed = false;
+      checkout.executor.exec = async (command, options) => {
+        if (command.startsWith("npm install")) installed = true;
+        if (!installed && command.startsWith("npm test")) return { code: 1, stdout: "", stderr: "vitest: not found", timedOut: false };
+        return exec(command, options);
+      };
+      return checkout;
+    };
+    const second = await w.newRun();
+    await executeRun(w.deps, second);
+    expect(await events(w, second)).not.toContain("recheck.failed");
+    expect([...w.gh.comments.values()][0]).toContain("still passes");
+  });
+
   it("starts main only when the pull requests are finished, reviews and comments included", async () => {
     const ai = new FixtureAi([WRITER, REVIEWER, REPORTER]);
     const w = (world = await makeWorld(ai));

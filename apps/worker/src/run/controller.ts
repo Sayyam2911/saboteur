@@ -376,6 +376,8 @@ async function workTarget(deps: RunDeps, runId: string, plan: TargetPlan, night:
   await Q.updateTarget(db, plan.id, { status: "scanning", headSha: plan.headSha });
   const ctx = await openCtx(deps, runId, plan, checkout, night, changed);
   if (lanesOf(deps, plan) > 0) ctx.openLanes = () => openLanes(deps, runId, plan, night);
+  // Tests can only run once the project's dependencies are there.
+  if (plan.kind === "pr") await prepareCheckout(ctx);
   const rechecked = plan.kind === "pr" ? await recheckEarlierTests(ctx) : [];
   const date = localDate(deps.now(), settings.timezone);
   const outcome = await runTarget(ctx, {

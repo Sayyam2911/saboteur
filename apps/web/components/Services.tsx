@@ -64,7 +64,7 @@ function Detail({ v, id, demo }: { v: ServiceRow; id: string; demo: boolean }) {
 }
 
 export function Services({ services, bestGain, after, demo }: Props) {
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(services[0] ? rowId(services[0]) : null);
   const [all, setAll] = useState(false);
   const shown = all ? services : services.slice(0, FIRST_SERVICES);
   const more = services.length - shown.length;

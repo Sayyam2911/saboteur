@@ -36,6 +36,28 @@ export async function prepareCheckout(ctx: TargetContext): Promise<void> {
   await restoreLockfiles(ctx.git);
 }
 
+/** The project's own tests must pass before any bug is planted. Once per target, also across restarts. */
+async function checkBaseline(ctx: TargetContext): Promise<TargetOutcome | null> {
+  const { db, recorder } = ctx;
+  const events = await Q.listEvents(db, ctx.runId);
+  const passed = events.some((e) => e.type === "baseline.passed" && (e.payload as { targetId?: string }).targetId === ctx.targetId);
+  if (passed) return null;
+  let baseline = await runSuite(ctx);
+  if (baseline.code !== 0) {
+    // Tests that time out on a busy machine pass on a second try; broken ones fail again.
+    await recorder.event("baseline.retry", { targetId: ctx.targetId });
+    baseline = await runSuite(ctx);
+  }
+  if (baseline.code !== 0) {
+    const reason = "the existing tests fail before Saboteur changed anything";
+    await Q.updateTarget(db, ctx.targetId, { status: "baseline_failed", skipReason: reason });
+    await recorder.event("baseline.failed", { targetId: ctx.targetId, output: (baseline.stderr || baseline.stdout).slice(-3000) });
+    return { status: "baseline_failed", reason };
+  }
+  await recorder.event("baseline.passed", { targetId: ctx.targetId });
+  return null;
+}
+
 /**
  * One target from start to finish (docs/02-architecture.md "A night"): baseline, scan and rounds
  * with a SonarQube check on every file's new tests, wrap-up, merge, final SonarQube check,
@@ -52,19 +74,8 @@ export async function runTarget(ctx: TargetContext, options: TargetOptions): Pro
 
   await prepareCheckout(ctx);
 
-  let baseline = await runSuite(ctx);
-  if (baseline.code !== 0) {
-    // Tests that time out on a busy machine pass on a second try; broken ones fail again.
-    await recorder.event("baseline.retry", { targetId: ctx.targetId });
-    baseline = await runSuite(ctx);
-  }
-  if (baseline.code !== 0) {
-    const reason = "the existing tests fail before Saboteur changed anything";
-    await Q.updateTarget(db, ctx.targetId, { status: "baseline_failed", skipReason: reason });
-    await recorder.event("baseline.failed", { targetId: ctx.targetId, output: (baseline.stderr || baseline.stdout).slice(-3000) });
-    return { status: "baseline_failed", reason };
-  }
-  await recorder.event("baseline.passed", { targetId: ctx.targetId });
+  const failure = await checkBaseline(ctx);
+  if (failure) return failure;
 
   await Q.updateTarget(db, ctx.targetId, { status: "working" });
   await recoverInterruptedWork(ctx);

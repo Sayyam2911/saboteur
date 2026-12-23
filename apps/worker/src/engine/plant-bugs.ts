@@ -80,6 +80,12 @@ export async function onlyCompiling(ctx: TargetContext, bugs: readonly Realistic
   return out;
 }
 
+/** One failure says a bug is caught, so the runner stops there instead of running the rest. */
+export function stopAtFirstFailure(testCommand: string): string {
+  if (/\bvitest\b/.test(testCommand)) return `${testCommand} --bail=1`;
+  return /\bjest\b/.test(testCommand) ? `${testCommand} --bail` : testCommand;
+}
+
 /**
  * Do the project's own tests notice each bug? The closest tests are asked first, the rest that
  * load the file only when those say nothing. A file that no test loads needs no run.
@@ -89,10 +95,17 @@ export async function askTests(ctx: TargetContext, file: FileToPlant & { ownTest
   const groups = [own, file.tests.filter((t) => !own.includes(t))].filter((g) => g.length > 0);
   if (groups.length === 0 || bugs.length === 0) return [...bugs];
   const command = (tests: readonly string[]) => buildTestCommand(ctx.testCommand, [...tests].sort(byCodeUnit));
+  const planted = (tests: readonly string[]) => buildTestCommand(stopAtFirstFailure(ctx.testCommand), [...tests].sort(byCodeUnit));
   const limits: number[] = [];
   for (const g of groups) {
-    const began = Date.now();
-    const clean = await ctx.executor.exec(command(g), { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+    const run = () => ctx.executor.exec(command(g), { cwd: ctx.root, timeoutMs: ctx.testTimeoutMs });
+    let began = Date.now();
+    let clean = await run();
+    if (clean.code !== 0) {
+      // Tests that time out on a busy machine pass on a second try; broken ones fail again.
+      began = Date.now();
+      clean = await run();
+    }
     // Without this, a broken test run would look like tests that catch every bug.
     if (clean.code !== 0) throw new Error(`the tests of ${file.path} fail before any bug is planted: ${(clean.stderr || clean.stdout).slice(-400)}`);
     limits.push(Math.min(ctx.testTimeoutMs, Math.max(SHORTEST_LIMIT_MS, (Date.now() - began) * SLOWEST)));
@@ -102,7 +115,7 @@ export async function askTests(ctx: TargetContext, file: FileToPlant & { ownTest
     if (ctx.shouldStop()) throw new StopRequested();
     const caught = await withPlantedMutant(specOf(ctx, bug), async () => {
       for (const [i, g] of groups.entries()) {
-        const run = await ctx.executor.exec(command(g), { cwd: ctx.root, timeoutMs: limits[i] });
+        const run = await ctx.executor.exec(planted(g), { cwd: ctx.root, timeoutMs: limits[i] });
         if (run.code !== 0) return true; // a run that never ends counts as caught
       }
       return false;

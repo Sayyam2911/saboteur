@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { LocalExecutor, type ExecResult, type Executor } from "../src/exec/executor.ts";
+import { stopAtFirstFailure } from "../src/engine/plant-bugs.ts";
 import { buildTestCommand, judgeTest, snapshotTree, type JudgeInput } from "../src/judge/judge.ts";
 import { checkImports, checkReadsSource } from "../src/judge/static.ts";
 
@@ -209,6 +210,12 @@ describe("static checks", () => {
 });
 
 describe("buildTestCommand", () => {
+  it("stops a run with a planted bug at its first failure, where the runner can", () => {
+    expect(stopAtFirstFailure("npx vitest run")).toBe("npx vitest run --bail=1");
+    expect(stopAtFirstFailure("npx jest")).toBe("npx jest --bail");
+    expect(stopAtFirstFailure("npm test")).toBe("npm test");
+  });
+
   it("adds -- for npm scripts and escapes the test name for -t", () => {
     expect(buildTestCommand("npm test", "a.test.ts")).toBe('npm test -- "a.test.ts"');
     // The regex escape `\(` is written `\\(` inside double quotes so sh passes `\(` on.

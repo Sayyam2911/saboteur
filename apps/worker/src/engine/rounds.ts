@@ -18,8 +18,11 @@ export type RoundsResult = "complete" | "stopped";
 const MAX_INFRA_INTERRUPTIONS = 3;
 /** This many failed scans in a row mean something is broken, not one awkward file. */
 const MAX_FAILED_SCANS = 3;
-/** Scan ahead until this many files wait for each lane, so no lane is ever idle for long. */
-const FILES_AHEAD = 2;
+/**
+ * Scan ahead until this many files wait for each lane, so no lane is ever idle for long. Invented bugs
+ * that no lane has taken yet are lost when the run ends, so not many more than that.
+ */
+const FILES_AHEAD = 1;
 
 /**
  * Scan and work the whole target (docs/03-engine.md 3.1 and 3.2). `lanes` are checkouts that each

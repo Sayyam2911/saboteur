@@ -114,6 +114,7 @@ See [ADR-0006](adr/0006-workbench-file-and-end-of-run-merge.md).
 
 - Accepted tests accumulate in the workbench file. They are **also saved to the database on acceptance**. The database is the source of truth: after a crash, the workbench is rebuilt from it.
 - **At the end of the target's work**, Tirion merges each service's accepted tests into its real test file (for example `refunds.service.spec.ts`), matching its style and reusing its setup. If the service has no test file, the workbench file is renamed to the project's usual name.
+- If the project uses Prettier, the file is laid out with it before the check, because many projects fail their build on layout alone. A layout that would change one of the author's tests is undone.
 - **Merge check** (plain code): the file's tests pass, each moved test still catches its bug, and the author's existing tests were only added to, never changed or removed. Files are merged side by side in the lanes; then the whole suite runs once with everything in it, and a merged file that breaks it is taken out.
 - Merge check fails: Tirion gets the reason and tries again, up to 3 tries. Tests still failing are **not pushed**. They stay in the database and show on the dashboard as "accepted but couldn't be merged", with a "Create PR" button.
 - Workbench files are deleted and never pushed.

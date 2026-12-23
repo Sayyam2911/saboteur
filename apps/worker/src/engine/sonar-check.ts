@@ -11,6 +11,7 @@ import { NoSonar, SonarUnavailable, type SonarClient, type SonarIssue } from "..
 import type { TargetContext } from "./context.ts";
 import { retryInfra } from "./job.ts";
 import { specFor } from "./merge.ts";
+import { formatLikeProject } from "./format.ts";
 import { dbWorkbench, dropTest, readIfExists, removeTestFromSource, restoreWorkbench, writeWorkbench } from "./workbench.ts";
 
 type ServiceRow = Awaited<ReturnType<typeof Q.listServices>>[number];
@@ -106,6 +107,7 @@ export async function finalSonarCheck(
       await ctx.git.tryRun(`rm -q --cached --ignore-unmatch -- ${shQuote(m.file)}`);
     } else {
       await writeFile(path, next, "utf8");
+      await formatLikeProject(ctx, m.file, tracked ? await ctx.git.run(`show ${shQuote(`HEAD:${m.file}`)}`) : "");
       await ctx.git.add([m.file]);
     }
     for (const f of flagged) {

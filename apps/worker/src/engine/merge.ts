@@ -11,6 +11,7 @@ import { testsOf } from "../judge/static.ts";
 import { PlantError, withPlantedMutant, type PlantSpec } from "../mutants/plant.ts";
 import { buildSourceMap, toOffset } from "../mutants/analyze.ts";
 import { runSuite, type TargetContext } from "./context.ts";
+import { formatLikeProject } from "./format.ts";
 import { retryInfra } from "./job.ts";
 import { isWorkbenchFile, readIfExists, realTestFileFor, restoreWorkbench, writeWorkbench } from "./workbench.ts";
 
@@ -121,6 +122,7 @@ async function mergeService(ctx: TargetContext, service: ServiceRow): Promise<Me
   if (!existingFile) {
     const before = await snapshotTree(ctx.root, ctx.executor);
     await rename(join(ctx.root, service.workbenchPath), join(ctx.root, realFile));
+    await formatLikeProject(ctx, realFile);
     const check = await checkMerge(ctx, service, realFile, live, before);
     if (check.ok) {
       await markMerged();
@@ -165,6 +167,7 @@ async function mergeService(ctx: TargetContext, service: ServiceRow): Promise<Me
       await recorder.event("merge.try", { service: service.path, tryNo, ok: false, reason: e.message });
       continue;
     }
+    await formatLikeProject(ctx, realFile, await committedVersion(ctx, realFile));
     const check = await checkMerge(ctx, service, realFile, live, before);
     await recorder.event("merge.try", { service: service.path, tryNo, ok: check.ok, reason: check.ok ? null : check.reason });
     if (check.ok) {

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import * as Q from "@saboteur/db";
 import type { AiClient, AiRequest, AiResult } from "../src/ai/client.ts";
+import { formatLikeProject } from "../src/engine/format.ts";
 import { mergeTarget } from "../src/engine/merge.ts";
 import { GOOD_TEST, WORKBENCH, makeFixture, type Fixture } from "./helpers.ts";
 
@@ -58,6 +59,34 @@ describe("mergeTarget", () => {
     expect(await exists(join(f.root, WORKBENCH))).toBe(false);
     expect(await states(f)).toEqual(["merged"]);
     expect((await f.ctx.git.run("diff --cached --name-only")).trim()).toBe(SPEC);
+  });
+
+  /** Stands in for the project's Prettier: `edit` is what it makes of the test file. */
+  async function withPrettier(f: Fixture, edit: (text: string) => string) {
+    await writeFile(join(f.root, "package.json"), JSON.stringify({ devDependencies: { prettier: "^3.0.0" } }));
+    const exec = f.exec.exec.bind(f.exec);
+    f.exec.exec = async (command, options) => {
+      if (!command.startsWith("npx --no-install prettier --write")) return exec(command, options);
+      await writeFile(join(f.root, SPEC), edit(await readFile(join(f.root, SPEC), "utf8")));
+      return { code: 0, stdout: "", stderr: "", timedOut: false };
+    };
+  }
+
+  it("lays the new test file out with the project's Prettier", async () => {
+    const f = (fx = await makeFixture({ run: async () => Promise.reject(new Error("not called")) }));
+    await withAcceptedTest(f);
+    await withPrettier(f, (text) => text.replaceAll("  expect", "    expect"));
+    const [out] = await mergeTarget(f.ctx);
+    expect(out?.unmerged).toEqual([]);
+    expect(await readFile(join(f.root, SPEC), "utf8")).toContain("\n    expect(");
+  });
+
+  it("undoes a layout that changes one of the author's tests", async () => {
+    const f = (fx = await makeFixture({ run: async () => Promise.reject(new Error("not called")) }));
+    await writeFile(join(f.root, SPEC), EXISTING + NEW_IT);
+    await withPrettier(f, (text) => text.replaceAll("  expect", "    expect"));
+    await formatLikeProject(f.ctx, SPEC, EXISTING);
+    expect(await readFile(join(f.root, SPEC), "utf8")).toBe(EXISTING + NEW_IT);
   });
 
   it("has the merger add to an existing test file and checks the result", async () => {
